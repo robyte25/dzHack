@@ -1,0 +1,6 @@
+deemix==3.6.6
+deezer-py==1.3.7
+pycryptodomex
+mutagen
+requests
+click
