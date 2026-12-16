@@ -93,3 +93,5 @@ To authenticate with Deezer, you need your personal **ARL token** from your brow
 ## Disclaimer
 
 > **Note:** Use this project strictly with content you have the legal right to download, and always in accordance with applicable terms of service and local copyright laws.
+
+Coded by RK/ES/BW/DE
