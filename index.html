@@ -1,95 +1,165 @@
-# dzHack
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>dzHack Desktop</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #0c0f16;
+      color: #eef2f7;
+      display: flex;
+      justify-content: center;
+      padding: 32px 16px;
+    }
+    .panel {
+      width: 100%;
+      max-width: 780px;
+      background: #151b26;
+      border: 1px solid #263042;
+      border-radius: 12px;
+      padding: 24px;
+    }
+    h1 { margin: 0 0 18px; font-size: 1.4rem; }
+    .grid { display: grid; grid-template-columns: 1fr 160px; gap: 12px; }
+    label { display: block; font-size: 0.85rem; color: #9fb0c7; margin-bottom: 6px; }
+    input, select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #2c384e;
+      background: #0e131c;
+      color: #eef2f7;
+      margin-bottom: 14px;
+    }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+    button {
+      padding: 10px 16px;
+      border: 0;
+      border-radius: 8px;
+      background: #00b894;
+      color: #07100e;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary { background: #263248; color: #eef2f7; }
+    .files { list-style: none; padding: 0; margin: 0 0 16px; }
+    .files li {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 12px;
+      border: 1px solid #232d3f;
+      border-radius: 8px;
+      margin-bottom: 8px;
+      background: #0f141e;
+      font-size: 0.9rem;
+    }
+    .files a { color: #4cd4b0; text-decoration: none; font-weight: 600; }
+    pre {
+      background: #090d14;
+      border: 1px solid #20293a;
+      border-radius: 8px;
+      padding: 12px;
+      margin: 0;
+      max-height: 240px;
+      overflow: auto;
+      font-size: 0.85rem;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <h1>dzHack Desktop</h1>
 
-`dzHack` is a simple Deezer downloader powered by the `deemix` library in Python. 
+    <label for="serverUrl">Server-URL</label>
+    <input id="serverUrl" type="url" value="https://dzserver.onrender.com" />
 
-You can use it with any type of client — this repository includes examples for both an **Android application** and a **desktop website**. The client apps are lightweight and do not communicate directly with Deezer's servers; instead, they connect to a hosted Render Web Service (for example, `https://onrender.com`).
+    <label for="mediaUrl">Deezer-Link (Album, Track oder Kurzlink)</label>
+    <input id="mediaUrl" type="url" placeholder="https://link.deezer.com/s/... oder Album-/Track-URL" />
 
----
+    <div class="grid">
+      <div>
+        <label for="arlToken">ARL-Token (optional – leer = DEEZER_ARL vom Server)</label>
+        <input id="arlToken" type="password" placeholder="Leer lassen für Server-Fallback" />
+      </div>
+      <div>
+        <label for="bitrate">Bitrate</label>
+        <select id="bitrate">
+          <option value="1">128 kbps (1)</option>
+          <option value="3">320 kbps (3)</option>
+          <option value="9">FLAC (9)</option>
+        </select>
+      </div>
+    </div>
 
-## How It Works
+    <div class="actions">
+      <button id="btnDownload" type="button">Download starten</button>
+      <button id="btnHealth" class="secondary" type="button">Server prüfen (/health)</button>
+    </div>
 
-1. **Request:** A client (Android app, web page, or custom script) sends a download request to the Python backend (`server.py`).
-2. **Processing:** The server resolves short links (`https://deezer.com`, `deezer.page.link`), authenticates with Deezer via an ARL token, generates the download object using `deemix`, and saves the files into `OUTPUT_DIR`.
-3. **Retrieval:** Clients can inspect available files via `/files` and fetch individual tracks via `/file?name=...`.
+    <ul id="fileList" class="files"></ul>
+    <pre id="log">[Bereit]</pre>
+  </div>
 
----
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const log = (msg) => {
+      $("log").textContent += "\n" + msg;
+      $("log").scrollTop = $("log").scrollHeight;
+    };
 
-## Getting Your Own Deezer ARL Token
+    const baseUrl = () => $("serverUrl").value.trim().replace(/\/+$/, "");
 
-To authenticate with Deezer, you need your personal **ARL token** from your browser cookies. Follow these steps to get it:
+    $("btnHealth").addEventListener("click", async () => {
+      try {
+        const res = await fetch(baseUrl() + "/health");
+        const txt = await res.text();
+        log(`[GET /health -> ${res.status}] ${txt}`);
+      } catch (err) {
+        log("[ERR /health] " + err.message);
+      }
+    });
 
-1. Open your desktop web browser (Chrome, Edge, Firefox, Brave, etc.) and log in to your account at [deezer.com](https://deezer.com).
-2. Press **`F12`** on your keyboard (or right-click anywhere on the page and select **Inspect** / **Untersuchen**) to open the browser's **Developer Tools (DevTools)**.
-3. Navigate to the storage/application tab:
-   * **Chrome / Edge / Brave:** Click on the **Application** tab in the top menu (you may need to click `>>` to see it), then expand **Cookies** on the left sidebar and select `https://deezer.com`.
-   * **Firefox:** Click on the **Storage** tab in the top menu, expand **Cookies** on the left sidebar, and select `https://deezer.com`.
-4. Look through the list of cookies for the one named **`arl`**.
-5. Click on the **`arl`** entry and copy its long alphanumeric **Cookie Value** (usually around 192 characters long). *Keep this token private, as it grants access to your Deezer account.*
+    $("btnDownload").addEventListener("click", async () => {
+      const url = $("mediaUrl").value.trim();
+      if (!url) return log("[WARN] Bitte einen Deezer-Link eingeben.");
 
----
+      $("fileList").innerHTML = "";
+      const payload = { url, bitrate: $("bitrate").value };
+      const arl = $("arlToken").value.trim();
+      if (arl) payload.arl = arl;
 
-## API Endpoints
+      log("[POST /download] Sende Auftrag...");
+      try {
+        const res = await fetch(baseUrl() + "/download", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        log(`[HTTP ${res.status}] ` + JSON.stringify(data));
 
-* **`GET /health`**  
-  Returns the current service status and active port:
-  ```json
-  {
-    "status": "running",
-    "port": 10000
-  }
-  ```
-
-* **`POST /download`**  
-  Starts a download job using a JSON payload:
-  ```json
-  {
-    "url": "https://deezer.com...",
-    "arl": "optional_override_arl",
-    "bitrate": "1"
-  }
-  ```
-
-* **`GET /files`**  
-  Lists all files currently stored in the output directory.
-
-* **`GET /file?name=<relative_path>`**  
-  Streams a specific file safely from the output directory.
-
-* **`OPTIONS *`**  
-  Handles CORS preflight requests for browser-based clients.
-
----
-
-## Configuration & Deployment (Render)
-
-### Server Region & Self-Hosting Note
-
-> **Important:** The default hosted Render instance (`https://onrender.com`) is located in **Germany (Frankfurt / EU)**. 
-> 
-> Because Deezer enforces regional licensing and catalog restrictions, using an ARL token from a different country with a German server can lead to playback, stream, or region-lock errors. **If you are located outside of Germany/EU, it is strongly recommended that you host your own instance of this backend** (for example, using a free tier on [Render](https://render.com)) and select a server region that matches your own country/account region.
-
-### Environment Variables
-
-| Variable | Description | Default |
-| :--- | :--- | :--- |
-| `DEEZER_ARL` | Default Deezer ARL token used if no `arl` is provided in the `POST /download` request body. | *None (Required)* |
-| `PORT` | The port on which the server listens. | `10000` |
-| `DZHACK_OUTPUT_DIR` | Output directory path for downloaded audio files. | `./dzhack_downloads` |
-
-### Deployment Notes
-
-* **Free Tier Cold Starts:** When using free hosting tiers on Render, the server spins down after periods of inactivity. Cold starts can cause the first request after an idle period to take up to 30–60 seconds.
-
----
-
-## Repository Contents
-
-* **Backend (`server.py`):** Python HTTP server wrapping `deemix` with short-link resolution, safe file serving, and CORS headers.
-* **Android App:** Lightweight mobile client for sending requests to the Render backend and downloading the resulting files.
-* **Web Client:** Single-page HTML interface for desktop browsers that interacts directly with the backend endpoints.
-
----
-
-## Disclaimer
-
-> **Note:** Use this project strictly with content you have the legal right to download, and always in accordance with applicable terms of service and local copyright laws.
+        if (Array.isArray(data.files)) {
+          for (const f of data.files) {
+            const li = document.createElement("li");
+            const link = document.createElement("a");
+            link.href = `${baseUrl()}/file?name=${encodeURIComponent(f.name)}`;
+            link.textContent = "Herunterladen";
+            link.download = f.name.split("/").pop();
+            li.innerHTML = `<span>${f.name} (${f.size} B)</span>`;
+            li.appendChild(link);
+            $("fileList").appendChild(li);
+          }
+        }
+      } catch (err) {
+        log("[ERR /download] " + err.message);
+      }
+    });
+  </script>
+</body>
+</html>
