@@ -2,53 +2,105 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="#0B0F19"
     android:orientation="vertical"
     android:padding="16dp">
 
-    <EditText
-        android:id="@+id/editUrl"
-        android:layout_width="match_parent"
+    <TextView
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:hint="Deezer-Link (Track / Album / Playlist)"
-        android:inputType="textUri" />
+        android:text="dzHack (Java Android)"
+        android:textColor="#00FFCC"
+        android:textSize="22sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="12dp" />
 
     <EditText
-        android:id="@+id/editArl"
+        android:id="@+id/etArl"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:hint="ARL (optional)"
-        android:inputType="text" />
+        android:hint="ARL-Token eingeben"
+        android:textColor="#FFFFFF"
+        android:textColorHint="#7A869A"
+        android:background="#151C2C"
+        android:padding="12dp"
+        android:inputType="textMultiLine"
+        android:layout_marginBottom="10dp" />
 
     <EditText
-        android:id="@+id/editServerUrl"
+        android:id="@+id/etUrl"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:hint="Server-URL (z. B. https://dzserver.onrender.com)"
-        android:inputType="textUri" />
+        android:hint="Deezer-Link (z. B. https://www.deezer.com/track/...)"
+        android:textColor="#FFFFFF"
+        android:textColorHint="#7A869A"
+        android:background="#151C2C"
+        android:padding="12dp"
+        android:inputType="textUri"
+        android:layout_marginBottom="12dp" />
 
     <Button
-        android:id="@+id/btnDownload"
+        android:id="@+id/btnStart"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:text="Download starten" />
+        android:text="DOWNLOAD STARTEN"
+        android:textColor="#0B0F19"
+        android:textStyle="bold"
+        android:backgroundTint="#00FFCC"
+        android:layout_marginBottom="12dp" />
+
+    <ProgressBar
+        android:id="@+id/progressBar"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:max="100"
+        android:progress="0"
+        android:layout_marginBottom="10dp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginBottom="8dp">
+
+        <Button
+            android:id="@+id/btnCopyLog"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Log kopieren"
+            android:textColor="#FFFFFF"
+            android:backgroundTint="#1E293B"
+            android:layout_marginEnd="6dp" />
+
+        <Button
+            android:id="@+id/btnClearLog"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Log löschen"
+            android:textColor="#FFFFFF"
+            android:backgroundTint="#1E293B"
+            android:layout_marginStart="6dp" />
+    </LinearLayout>
 
     <ScrollView
-        android:id="@+id/scrollLog"
+        android:id="@+id/svLog"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="12dp"
-        android:layout_weight="1">
+        android:layout_weight="1"
+        android:background="#101622"
+        android:padding="10dp">
 
         <TextView
-            android:id="@+id/textLog"
+            android:id="@+id/tvLog"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:textIsSelectable="true"
-            android:textSize="12sp" />
+            android:text="Bereit.\n"
+            android:textColor="#E2E8F0"
+            android:textSize="12sp"
+            android:typeface="monospace" />
     </ScrollView>
 
 </LinearLayout>

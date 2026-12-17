@@ -44,13 +44,13 @@ java = ["src/test/java", "src/test/kotlin"]
 resources = ["src/test/resources"]
 
 [dependencies]
-implementation = ["androidx.appcompat:appcompat:1.8.0"]
+implementation = ["androidx.appcompat:appcompat:1.7.0"]
 
 [android]
-namespace = "com.robert.dzhack"
-compileSdk = 36
-minSdk = 26
-targetSdk = 36
+namespace = "com.robert.dzHack"
+compileSdk = 34
+minSdk = 24
+targetSdk = 34
 manifest = "src/main/AndroidManifest.xml"
 versionCode = 1
 versionName = "1.0"
@@ -60,3 +60,4 @@ buildConfigFields = []
 buildTypes = [{ name = "debug", debuggable = true, minifyEnabled = false, shrinkResources = false }, { name = "release", debuggable = false, minifyEnabled = false, shrinkResources = false, proguardFiles = ["proguard-android-optimize.txt", "proguard-rules.pro"] }]
 coreLibraryDesugaringEnabled = false
 nonTransitiveRClass = true
+buildConfig = false
