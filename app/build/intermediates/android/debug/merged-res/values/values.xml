@@ -2,4 +2,8 @@
 <resources>
 <color name="ic_launcher_background">#FFFFFF</color>
 <string name="app_name">dzHack</string>
+<style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#0B0F17</item>
+        <item name="android:textColor">#E6EDF3</item>
+    </style>
 </resources>

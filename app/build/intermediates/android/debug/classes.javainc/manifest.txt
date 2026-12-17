@@ -1,33 +1,38 @@
 f	1
-ctx	8a23520a21eb67d4d74aa31eb52103a9
-s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/MainActivity.java	13173	1797469083008	1797469168879	12e4eb32f802fa5e5eb373ceae46ade6
-s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/Id3TagWriter.java	5915	1797469084644	1797469168880	85018488b500339142558f324dc941df
-s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/StreamDownloader.java	3892	1797469084936	1797469168880	f18d3b13d8c8261dfa4a157423ebf26b
-s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/DeezerClient.java	28027	1797469085308	1797469168880	647af4f31690a576e6be11c5011c43a7
-s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/TrackItem.java	707	1797469085800	1797469168881	6a7bd5899f514140989e776954321320
-s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/CryptoHelper.java	2666	1797469086124	1797469168882	61f9acf98dfe2506a26602f08543056e
-s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/LinkParser.java	1633	1797469086444	1797469168882	5860d17e17223e9e35260a986fa7a03b
-s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/ShortLinkResolver.java	4764	1797469086812	1797469168883	92939829017c5597a8fa88508fa631e9
-s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/build/intermediates/android/debug/gen/com/robyte/jdemix/Manifest.java	419	1797463496399	1797469168883	53f138fe4222f4d540e4984694bb2b16
-s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/build/intermediates/android/debug/gen/com/robert/dzHack/Manifest.java	419	1797505070484	1797505071204	7776bf688689166c4df97e9ead044337
-o	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/MainActivity.java	com/robert/dzHack/MainActivity.class
+ctx	13cf8899dd7d7d0b7109f04223c2df30
+s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/MainActivity.java	33746	1797535304099	1797535306377	fc43b3094b6a0817515c26ea49919ecf
+s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/Id3TagWriter.java	5915	1797469084644	1797535306377	85018488b500339142558f324dc941df
+s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/StreamDownloader.java	3892	1797469084936	1797535306378	f18d3b13d8c8261dfa4a157423ebf26b
+s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/DeezerClient.java	28027	1797469085308	1797535306380	647af4f31690a576e6be11c5011c43a7
+s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/TrackItem.java	707	1797469085800	1797535306381	6a7bd5899f514140989e776954321320
+s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/CryptoHelper.java	2666	1797469086124	1797535306385	61f9acf98dfe2506a26602f08543056e
+s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/LinkParser.java	1633	1797469086444	1797535306386	5860d17e17223e9e35260a986fa7a03b
+s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/ShortLinkResolver.java	4764	1797469086812	1797535306389	92939829017c5597a8fa88508fa631e9
+s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/DeezerSearchHelper.java	8558	1797517626484	1797535306391	170e967ee740f4734b62cceebd03a0d8
+s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/build/intermediates/android/debug/gen/com/robyte/jdemix/Manifest.java	419	1797463496399	1797535306393	53f138fe4222f4d540e4984694bb2b16
+s	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/build/intermediates/android/debug/gen/com/robert/dzHack/Manifest.java	419	1797535251295	1797535306397	7776bf688689166c4df97e9ead044337
+o	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/MainActivity.java	com/robert/dzHack/MainActivity$1.class,com/robert/dzHack/MainActivity.class
 o	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/Id3TagWriter.java	com/robert/dzHack/Id3TagWriter.class
 o	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/StreamDownloader.java	com/robert/dzHack/StreamDownloader$ProgressCallback.class,com/robert/dzHack/StreamDownloader.class
-o	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/DeezerClient.java	com/robert/dzHack/DeezerClient.class,com/robert/dzHack/DeezerClient$CollectionBatch.class,com/robert/dzHack/DeezerClient$LogCallback.class,com/robert/dzHack/DeezerClient$StreamSource.class
+o	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/DeezerClient.java	com/robert/dzHack/DeezerClient$LogCallback.class,com/robert/dzHack/DeezerClient$CollectionBatch.class,com/robert/dzHack/DeezerClient.class,com/robert/dzHack/DeezerClient$StreamSource.class
 o	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/TrackItem.java	com/robert/dzHack/TrackItem.class
 o	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/CryptoHelper.java	com/robert/dzHack/CryptoHelper.class
 o	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/LinkParser.java	com/robert/dzHack/LinkParser.class,com/robert/dzHack/LinkParser$ParsedLink.class
-o	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/ShortLinkResolver.java	com/robert/dzHack/ShortLinkResolver.class,com/robert/dzHack/ShortLinkResolver$LogCallback.class
-o	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/build/intermediates/android/debug/gen/com/robyte/jdemix/Manifest.java	com/robyte/jdemix/Manifest$permission.class,com/robyte/jdemix/Manifest.class
+o	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/ShortLinkResolver.java	com/robert/dzHack/ShortLinkResolver$LogCallback.class,com/robert/dzHack/ShortLinkResolver.class
+o	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/src/main/java/com/robert/dzHack/DeezerSearchHelper.java	com/robert/dzHack/DeezerSearchHelper$SearchResult.class,com/robert/dzHack/DeezerSearchHelper.class
+o	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/build/intermediates/android/debug/gen/com/robyte/jdemix/Manifest.java	com/robyte/jdemix/Manifest.class,com/robyte/jdemix/Manifest$permission.class
 o	/storage/emulated/0/Android/data/com.tyron.code/files/codeassist/projects/jdeemix/app/build/intermediates/android/debug/gen/com/robert/dzHack/Manifest.java	com/robert/dzHack/Manifest$permission.class,com/robert/dzHack/Manifest.class
 a	com/robert/dzHack/CryptoHelper.class	9edd13579e3e7362cb2b2749350f30ae	N	CryptoHelper
 a	com/robert/dzHack/DeezerClient$CollectionBatch.class	abb8143031cec3b5c328c5e7d43cdf45	N	CollectionBatch
 a	com/robert/dzHack/DeezerClient$LogCallback.class	a12b33b112d71f51da0a618cbfac7b83	N	LogCallback
 a	com/robert/dzHack/DeezerClient$StreamSource.class	4cf9a35fabcad7073c559779c5339b47	N	StreamSource
 a	com/robert/dzHack/DeezerClient.class	25c1c6c713fe2e45d4e946e049af7177	N	DeezerClient
+a	com/robert/dzHack/DeezerSearchHelper$SearchResult.class	7f157fb10782f8d7f7387d695d2101e9	N	SearchResult
+a	com/robert/dzHack/DeezerSearchHelper.class	6150b7d759db69786b2ad25a62d40f51	N	DeezerSearchHelper
 a	com/robert/dzHack/Id3TagWriter.class	def25d7726bdc5a7f824cbbdbd465f6b	N	Id3TagWriter
 a	com/robert/dzHack/LinkParser$ParsedLink.class	9df360816d49324353408f2b04584ce7	N	ParsedLink
 a	com/robert/dzHack/LinkParser.class	5bdfd8542d211962f2171124b4361e9d	N	LinkParser
+a	com/robert/dzHack/MainActivity$1.class	275755350917d3f0e5e25b597c77f595	L	1
 a	com/robert/dzHack/MainActivity.class	6546a64390c454990c2e57a38d295951	N	MainActivity
 a	com/robert/dzHack/Manifest$permission.class	0128ee0b510b9dc68d9c8e9fa2eb798c	N	permission
 a	com/robert/dzHack/Manifest.class	c29a099c79330e1ce0829e6fd3566c4b	N	Manifest
