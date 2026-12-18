@@ -1,5 +1,7 @@
 package com.robert.dzHack;
 
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import javax.crypto.Cipher;
@@ -13,6 +15,10 @@ public class CryptoHelper {
         0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07
     };
     private static final String STREAM_PATH_AES_KEY = "jo6aey6haid2Teih";
+
+    public interface ByteProgressCallback {
+        void onBytes(int bytesRead) throws Exception;
+    }
 
     public static String md5Hex(String text) throws Exception {
         return md5HexBytes(text.getBytes(StandardCharsets.UTF_8));
@@ -44,6 +50,47 @@ public class CryptoHelper {
         Cipher cipher = Cipher.getInstance("Blowfish/CBC/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE, keySpec, ivSpec);
         return cipher.doFinal(data);
+    }
+
+    public static boolean decryptDeezerStream(
+        String trackId,
+        InputStream in,
+        OutputStream out,
+        ByteProgressCallback callback
+    ) throws Exception {
+        byte[] key = generateBlowfishKey(trackId);
+        byte[] chunk = new byte[2048];
+        long chunkIndex = 0L;
+
+        while (true) {
+            int totalRead = 0;
+            while (totalRead < chunk.length) {
+                int r = in.read(chunk, totalRead, chunk.length - totalRead);
+                if (r == -1) {
+                    break;
+                }
+                totalRead += r;
+            }
+
+            if (totalRead == 0) {
+                break;
+            }
+
+            if (totalRead == 2048 && (chunkIndex % 3L == 0L)) {
+                byte[] decrypted = decryptBlowfishChunk(key, chunk);
+                out.write(decrypted, 0, decrypted.length);
+            } else {
+                out.write(chunk, 0, totalRead);
+            }
+
+            chunkIndex++;
+            if (callback != null) {
+                callback.onBytes(totalRead);
+            }
+        }
+
+        out.flush();
+        return chunkIndex > 0L;
     }
 
     public static String aesEcbEncryptHex(byte[] plainBytes) throws Exception {

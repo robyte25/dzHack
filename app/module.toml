@@ -44,7 +44,7 @@ java = ["src/test/java", "src/test/kotlin"]
 resources = ["src/test/resources"]
 
 [dependencies]
-implementation = ["androidx.appcompat:appcompat:1.7.0"]
+implementation = ["androidx.appcompat:appcompat:1.7.0", "androidx.documentfile:documentfile:1.1.0"]
 
 [android]
 namespace = "com.robert.dzHack"

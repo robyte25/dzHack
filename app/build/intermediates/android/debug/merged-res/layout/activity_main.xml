@@ -103,7 +103,7 @@
                         android:textSize="13sp" />
                 </LinearLayout>
 
-                <!-- 3 FILTER-KÄSTCHEN (nur wenn kein Link eingegeben wurde) -->
+                <!-- 3 FILTER-KÄSTCHEN -->
                 <LinearLayout
                     android:id="@+id/layoutSearchFilters"
                     android:layout_width="match_parent"
@@ -143,7 +143,7 @@
                         android:textSize="13sp" />
                 </LinearLayout>
 
-                <!-- AKTIONEN: START / SUCHEN + ABBRECHEN -->
+                <!-- START / SUCHEN + ABBRECHEN -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -199,18 +199,30 @@
                         android:id="@+id/btnClearLog"
                         android:layout_width="0dp"
                         android:layout_height="36dp"
-                        android:layout_marginStart="8dp"
+                        android:layout_marginStart="6dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_btn_secondary"
                         android:text="Log löschen"
                         android:textAllCaps="false"
                         android:textColor="#CBD5E1"
                         android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnToggleLog"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_btn_secondary"
+                        android:text="Log auskl."
+                        android:textAllCaps="false"
+                        android:textColor="#7DD3FC"
+                        android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 
-        <!-- SUCHTREFFER (max. 5 Treffer mit je einem Herunterladen-Button) -->
+        <!-- SUCHTREFFER -->
         <LinearLayout
             android:id="@+id/layoutSearchResults"
             android:layout_width="match_parent"
@@ -230,6 +242,45 @@
             android:max="100"
             android:progress="0"
             android:progressTint="#38BDF8" />
+
+        <!-- KOMPAKTE STATUS-ANSICHT (wenn Log minimiert ist) -->
+        <LinearLayout
+            android:id="@+id/cardCompactStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="14dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvCompactTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Bereit"
+                android:textColor="#F0F6FC"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvCompactProgress"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Fortschritt: 0%"
+                android:textColor="#7DD3FC"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tvCompactEta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Restzeit: --"
+                android:textColor="#94A3B8"
+                android:textSize="12sp" />
+        </LinearLayout>
 
         <ScrollView
             android:id="@+id/scrollLog"
@@ -340,6 +391,60 @@
                 android:textColor="#FFFFFF"
                 android:textSize="13sp"
                 android:textStyle="bold" />
+            <TextView
+    android:id="@+id/tvStorageLabel"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="20dp"
+    android:paddingBottom="6dp"
+    android:text="Speicherort"
+    android:textColor="#93C5FD"
+    android:textSize="13sp"
+    android:textStyle="bold" />
+
+<TextView
+    android:id="@+id/tvStoragePath"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingBottom="8dp"
+    android:text="Music/dzHack"
+    android:textColor="#94A3B8"
+    android:textSize="12sp" />
+
+<Button
+    android:id="@+id/btnPickFolder"
+    android:layout_width="match_parent"
+    android:layout_height="42dp"
+    android:background="@drawable/bg_btn_secondary"
+    android:text="Speicherort ändern"
+    android:textAllCaps="false"
+    android:textColor="#7DD3FC"
+    android:textSize="13sp" />
+            <Button
+    android:id="@+id/btnIgnoreBattery"
+    android:layout_width="match_parent"
+    android:layout_height="42dp"
+    android:layout_marginTop="8dp"
+    android:background="@drawable/bg_btn_secondary"
+    android:text="Akkuoptimierung beenden"
+    android:textAllCaps="false"
+    android:textColor="#FBBF24"
+    android:textSize="13sp"
+    android:visibility="gone" />
+
+<Button
+    android:id="@+id/btnRequestNotifications"
+    android:layout_width="match_parent"
+    android:layout_height="42dp"
+    android:layout_marginTop="8dp"
+    android:background="@drawable/bg_btn_secondary"
+    android:text="Benachrichtigungen zulassen"
+    android:textAllCaps="false"
+    android:textColor="#38BDF8"
+    android:textSize="13sp"
+    android:visibility="gone" />
+
+
 
             <TextView
                 android:id="@+id/tvLangLabel"
@@ -379,7 +484,7 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- UNTERE MENÜLEISTE MIT 24dp ICONS (OHNE TEXTLABELS) -->
+    <!-- UNTERE MENÜLEISTE MIT 24dp ICONS -->
     <LinearLayout
         android:id="@+id/bottomNavBar"
         android:layout_width="match_parent"

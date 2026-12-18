@@ -1,12 +1,21 @@
 package com.robert.dzHack;
 
+import android.Manifest;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.TypedValue;
@@ -23,25 +32,32 @@ import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
-import java.io.File;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+import androidx.documentfile.provider.DocumentFile;
 import java.text.SimpleDateFormat;
-import java.util.Collections;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends AppCompatActivity implements DownloadForegroundService.Listener {
 
     private static final String PREFS_NAME = "dzHack_prefs";
     private static final String KEY_ARL = "arl_token";
     private static final String KEY_LANG = "app_lang";
+    private static final String KEY_TREE_URI = "download_tree_uri";
+    private static final String KEY_STORAGE_LABEL = "download_storage_label";
+    private static final String DEFAULT_SUBDIR = "dzHack";
     private static final String LANG_DE = "de";
     private static final String LANG_EN = "en";
+    private static final int REQ_PICK_DOWNLOAD_FOLDER = 4091;
+    private static final int REQ_POST_NOTIFICATIONS = 4092;
+    private static final int REQ_BATTERY_OPT = 4093;
 
     private static final String PRESET_ARL_1 =
         "931e86acbc0c8ffbde97ad26a8a5b9800223ac1d907bd9e61e0f84eefcea16a1d7534bc3cb3e53143341a579463c77bac7204acd0a52235421145f9099a42c9d4a40919d40189aee8dfbffb41995bf1af0223e98d8383de1c2467db75668993a";
@@ -68,8 +84,16 @@ public class MainActivity extends AppCompatActivity {
     private Button btnCancel;
     private Button btnCopyLog;
     private Button btnClearLog;
+    private Button btnToggleLog;
+    private boolean logMinimized = false;
+
     private LinearLayout layoutSearchResults;
     private ProgressBar progressBar;
+    private LinearLayout cardCompactStatus;
+    private TextView tvCompactTitle;
+    private TextView tvCompactProgress;
+    private TextView tvCompactEta;
+    private ScrollView scrollLog;
     private TextView tvLog;
 
     private TextView tvSettingsTitle;
@@ -78,6 +102,11 @@ public class MainActivity extends AppCompatActivity {
     private Button btnPresetArl2;
     private EditText etSettingsArl;
     private Button btnSaveArl;
+    private TextView tvStorageLabel;
+    private TextView tvStoragePath;
+    private Button btnPickFolder;
+    private Button btnIgnoreBattery;
+    private Button btnRequestNotifications;
     private TextView tvLangLabel;
     private RadioGroup rgLanguage;
     private RadioButton rbLangDe;
@@ -88,10 +117,29 @@ public class MainActivity extends AppCompatActivity {
 
     private String currentLang = LANG_DE;
     private String savedArl = "";
-    private volatile boolean cancelRequested = false;
+    private String savedTreeUri = "";
+    private String savedStorageLabel = "Music/" + DEFAULT_SUBDIR;
 
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private final DeezerClient deezerClient = new DeezerClient();
+    private final ExecutorService searchExecutor = Executors.newSingleThreadExecutor();
+    private DownloadForegroundService downloadService;
+    private boolean bound = false;
+
+    private final ServiceConnection serviceConn = new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder service) {
+            DownloadForegroundService.LocalBinder binder = (DownloadForegroundService.LocalBinder) service;
+            downloadService = binder.getService();
+            downloadService.setListener(MainActivity.this);
+            bound = true;
+            btnCancel.setEnabled(downloadService.isRunning());
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            downloadService = null;
+            bound = false;
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -102,19 +150,205 @@ public class MainActivity extends AppCompatActivity {
         loadPreferences();
         applyLanguageTexts();
         updateArlStatusLabel();
+        updateStoragePathLabel();
+        updatePermissionButtonsVisibility();
         updateInputModeUi();
         updateDownloadMenuUi();
+        updateLogVisibilityUi();
         setupListeners();
         showTab(true);
+        bindDownloadService();
+    }
+
+    private void bindDownloadService() {
+        Intent i = new Intent(this, DownloadForegroundService.class);
+        bindService(i, serviceConn, Context.BIND_AUTO_CREATE);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updatePermissionButtonsVisibility();
+        if (bound && downloadService != null) {
+            downloadService.setListener(this);
+            btnCancel.setEnabled(downloadService.isRunning());
+        }
+    }
+
+    private boolean hasNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return true;
+        }
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean isBatteryOptimizationIgnored() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return true;
+        }
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        return pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    private void updatePermissionButtonsVisibility() {
+        if (btnIgnoreBattery != null) {
+            btnIgnoreBattery.setVisibility(isBatteryOptimizationIgnored() ? View.GONE : View.VISIBLE);
+        }
+        if (btnRequestNotifications != null) {
+            btnRequestNotifications.setVisibility(hasNotificationPermission() ? View.GONE : View.VISIBLE);
+        }
+    }
+
+    private void requestDisableBatteryOptimization() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || isBatteryOptimizationIgnored()) {
+            updatePermissionButtonsVisibility();
+            return;
+        }
+        try {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            intent.setData(Uri.parse("package:" + getPackageName()));
+            startActivityForResult(intent, REQ_BATTERY_OPT);
+        } catch (Exception ex) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (hasNotificationPermission()) {
+            updatePermissionButtonsVisibility();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ActivityCompat.requestPermissions(
+                this,
+                new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                REQ_POST_NOTIFICATIONS
+            );
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_POST_NOTIFICATIONS) {
+            updatePermissionButtonsVisibility();
+        }
+    }
+
+    public void openFolderPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+        );
+        try {
+            startActivityForResult(intent, REQ_PICK_DOWNLOAD_FOLDER);
+        } catch (Exception ex) {
+            appendLog(tr("[Ordner] Fehler: " + ex.getMessage(), "[Folder] Error: " + ex.getMessage()));
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_BATTERY_OPT) {
+            updatePermissionButtonsVisibility();
+            return;
+        }
+        if (requestCode == REQ_PICK_DOWNLOAD_FOLDER && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri treeUri = data.getData();
+            int takeFlags = data.getFlags()
+                & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            if (takeFlags == 0) {
+                takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+            }
+            try {
+                getContentResolver().takePersistableUriPermission(treeUri, takeFlags);
+            } catch (Exception ignored) {
+            }
+            DocumentFile picked = DocumentFile.fromTreeUri(this, treeUri);
+            String folderName = (picked != null && picked.getName() != null && !picked.getName().isEmpty())
+                ? picked.getName()
+                : treeUri.toString();
+
+            savedTreeUri = treeUri.toString();
+            savedStorageLabel = folderName;
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putString(KEY_TREE_URI, savedTreeUri)
+                .putString(KEY_STORAGE_LABEL, savedStorageLabel)
+                .apply();
+            updateStoragePathLabel();
+            Toast.makeText(this, tr("Speicherort gespeichert: ", "Storage saved: ") + folderName, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void enqueueDownload(String rawUrl, boolean fromSearch) {
+        if (fromSearch) {
+            collapseSearchResults();
+        }
+        if (rawUrl == null || rawUrl.trim().isEmpty()) {
+            appendLog(tr("[Flow] Kein Link eingegeben.", "[Flow] No link entered."));
+            return;
+        }
+        String cleanedArl = savedArl.replaceAll("[\\r\\n\\t\\s]+", "").trim();
+
+        Intent serviceIntent = new Intent(this, DownloadForegroundService.class);
+        serviceIntent.setAction(DownloadForegroundService.ACTION_ENQUEUE);
+        serviceIntent.putExtra(DownloadForegroundService.EXTRA_URL, rawUrl.trim());
+        serviceIntent.putExtra(DownloadForegroundService.EXTRA_ARL, cleanedArl);
+        serviceIntent.putExtra(DownloadForegroundService.EXTRA_LANG, currentLang);
+        serviceIntent.putExtra(DownloadForegroundService.EXTRA_TREE_URI, savedTreeUri);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent);
+        } else {
+            startService(serviceIntent);
+        }
+        btnCancel.setEnabled(true);
+    }
+
+    private void cancelQueue() {
+        btnCancel.setEnabled(false);
+        if (bound && downloadService != null) {
+            downloadService.cancelAllAndStop();
+        } else {
+            Intent i = new Intent(this, DownloadForegroundService.class);
+            i.setAction(DownloadForegroundService.ACTION_CANCEL);
+            startService(i);
+        }
+    }
+
+    @Override
+    public void onLog(String message) {
+        runOnUiThread(() -> appendLog(message));
+    }
+
+    @Override
+    public void onStatus(String title, int percent, String eta, boolean running) {
+        runOnUiThread(() -> {
+            progressBar.setProgress(Math.max(0, Math.min(100, percent)));
+            updateCompactStatus(title, percent, eta);
+            btnCancel.setEnabled(running || (bound && downloadService != null && downloadService.isRunning()));
+        });
+    }
+
+    @Override
+    public void onQueueChanged(int pendingCount) {
+        runOnUiThread(() -> btnCancel.setEnabled(pendingCount > 0 || (bound && downloadService != null && downloadService.isRunning())));
     }
 
     private void bindViews() {
         viewDownload = findViewById(R.id.viewDownload);
         viewSettings = findViewById(R.id.viewSettings);
-
         layoutDownloadCollapsible = findViewById(R.id.layoutDownloadCollapsible);
         btnToggleDownloadMenu = findViewById(R.id.btnToggleDownloadMenu);
-
         tvDownloadTitle = findViewById(R.id.tvDownloadTitle);
         tvArlStatus = findViewById(R.id.tvArlStatus);
         etUrl = findViewById(R.id.etUrl);
@@ -127,30 +361,43 @@ public class MainActivity extends AppCompatActivity {
         btnCancel = findViewById(R.id.btnCancel);
         btnCopyLog = findViewById(R.id.btnCopyLog);
         btnClearLog = findViewById(R.id.btnClearLog);
+        btnToggleLog = findViewById(R.id.btnToggleLog);
         layoutSearchResults = findViewById(R.id.layoutSearchResults);
         progressBar = findViewById(R.id.progressBar);
+        cardCompactStatus = findViewById(R.id.cardCompactStatus);
+        tvCompactTitle = findViewById(R.id.tvCompactTitle);
+        tvCompactProgress = findViewById(R.id.tvCompactProgress);
+        tvCompactEta = findViewById(R.id.tvCompactEta);
+        scrollLog = findViewById(R.id.scrollLog);
         tvLog = findViewById(R.id.tvLog);
-
         tvSettingsTitle = findViewById(R.id.tvSettingsTitle);
         tvArlLabel = findViewById(R.id.tvArlLabel);
         btnPresetArl1 = findViewById(R.id.btnPresetArl1);
         btnPresetArl2 = findViewById(R.id.btnPresetArl2);
         etSettingsArl = findViewById(R.id.etSettingsArl);
         btnSaveArl = findViewById(R.id.btnSaveArl);
+        tvStorageLabel = findViewById(R.id.tvStorageLabel);
+        tvStoragePath = findViewById(R.id.tvStoragePath);
+        btnPickFolder = findViewById(R.id.btnPickFolder);
+        btnIgnoreBattery = findViewById(R.id.btnIgnoreBattery);
+        btnRequestNotifications = findViewById(R.id.btnRequestNotifications);
         tvLangLabel = findViewById(R.id.tvLangLabel);
         rgLanguage = findViewById(R.id.rgLanguage);
         rbLangDe = findViewById(R.id.rbLangDe);
         rbLangEn = findViewById(R.id.rbLangEn);
-
         btnNavDownload = findViewById(R.id.btnNavDownload);
         btnNavSettings = findViewById(R.id.btnNavSettings);
     }
 
     private void updateDownloadMenuUi() {
         layoutDownloadCollapsible.setVisibility(downloadMenuCollapsed ? View.GONE : View.VISIBLE);
-        btnToggleDownloadMenu.setText(downloadMenuCollapsed
-            ? tr("Ausklappen", "Expand")
-            : tr("Einklappen", "Collapse"));
+        btnToggleDownloadMenu.setText(downloadMenuCollapsed ? tr("Ausklappen", "Expand") : tr("Einklappen", "Collapse"));
+    }
+
+    private void updateLogVisibilityUi() {
+        scrollLog.setVisibility(logMinimized ? View.GONE : View.VISIBLE);
+        cardCompactStatus.setVisibility(logMinimized ? View.VISIBLE : View.GONE);
+        btnToggleLog.setText(logMinimized ? tr("Log einbl.", "Show Log") : tr("Log min.", "Min Log"));
     }
 
     private boolean looksLikeLink(String input) {
@@ -171,32 +418,23 @@ public class MainActivity extends AppCompatActivity {
     private void updateInputModeUi() {
         String current = etUrl.getText() != null ? etUrl.getText().toString().trim() : "";
         boolean isSearchMode = !current.isEmpty() && !looksLikeLink(current);
-
         layoutSearchFilters.setVisibility(isSearchMode ? View.VISIBLE : View.GONE);
         if (!isSearchMode) {
-            layoutSearchResults.setVisibility(View.GONE);
-            layoutSearchResults.removeAllViews();
+            collapseSearchResults();
         }
-        btnStart.setText(isSearchMode
-            ? tr("Suchen", "Search")
-            : tr("Herunterladen", "Download"));
+        btnStart.setText(isSearchMode ? tr("Suchen", "Search") : tr("Herunterladen", "Download"));
     }
 
     private void loadPreferences() {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-
-        String lang = prefs.getString(KEY_LANG, LANG_DE);
-        currentLang = LANG_EN.equals(lang) ? LANG_EN : LANG_DE;
-
-        String rawStoredArl = prefs.getString(KEY_ARL, "");
-        if (rawStoredArl == null || rawStoredArl.trim().isEmpty()) {
+        currentLang = LANG_EN.equals(prefs.getString(KEY_LANG, LANG_DE)) ? LANG_EN : LANG_DE;
+        savedArl = prefs.getString(KEY_ARL, PRESET_ARL_1).trim();
+        if (savedArl.isEmpty()) {
             savedArl = PRESET_ARL_1;
-            prefs.edit().putString(KEY_ARL, savedArl).apply();
-        } else {
-            savedArl = rawStoredArl.trim();
         }
         etSettingsArl.setText(savedArl);
-
+        savedTreeUri = prefs.getString(KEY_TREE_URI, "");
+        savedStorageLabel = prefs.getString(KEY_STORAGE_LABEL, "Music/" + DEFAULT_SUBDIR);
         if (LANG_EN.equals(currentLang)) {
             rbLangEn.setChecked(true);
         } else {
@@ -204,32 +442,33 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void saveArlToPrefs(String cleanedArl) {
-        savedArl = cleanedArl != null ? cleanedArl.trim() : "";
-        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        prefs.edit().putString(KEY_ARL, savedArl).apply();
-        updateArlStatusLabel();
+    private void updateStoragePathLabel() {
+        if (tvStoragePath == null) {
+            return;
+        }
+        if (savedTreeUri != null && !savedTreeUri.isEmpty()) {
+            tvStoragePath.setText(tr("Ordner: ", "Folder: ") + savedStorageLabel);
+        } else {
+            tvStoragePath.setText(tr("Standard: Music/dzHack", "Default: Music/dzHack"));
+        }
     }
 
-    private void applyPresetArl(int presetIndex, String presetValue) {
-        String cleaned = normalizeAndValidateArl(presetValue, true);
-        etSettingsArl.setText(cleaned);
-        saveArlToPrefs(cleaned);
-        Toast.makeText(
-            this,
-            tr("ARL " + presetIndex + " ausgewählt und gespeichert", "ARL " + presetIndex + " selected and saved"),
-            Toast.LENGTH_SHORT
-        ).show();
+    private void saveArlToPrefs(String cleanedArl) {
+        savedArl = cleanedArl != null ? cleanedArl.replaceAll("[\\r\\n\\t\\s]+", "").trim() : "";
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putString(KEY_ARL, savedArl).apply();
+        updateArlStatusLabel();
     }
 
     private void saveLanguageToPrefs(String lang) {
         currentLang = LANG_EN.equals(lang) ? LANG_EN : LANG_DE;
-        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        prefs.edit().putString(KEY_LANG, currentLang).apply();
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putString(KEY_LANG, currentLang).apply();
         applyLanguageTexts();
         updateArlStatusLabel();
+        updateStoragePathLabel();
+        updatePermissionButtonsVisibility();
         updateInputModeUi();
         updateDownloadMenuUi();
+        updateLogVisibilityUi();
     }
 
     private boolean isEn() {
@@ -247,161 +486,116 @@ public class MainActivity extends AppCompatActivity {
         cbSearchTrack.setText(tr("Lied", "Song"));
         cbSearchAlbum.setText(tr("Album", "Album"));
         cbSearchPlaylist.setText(tr("Playlist", "Playlist"));
-
         btnCancel.setText(tr("Abbrechen", "Cancel"));
         btnCopyLog.setText(tr("Log kopieren", "Copy Log"));
         btnClearLog.setText(tr("Log löschen", "Clear Log"));
-
         tvSettingsTitle.setText(tr("Einstellungen", "Settings"));
         tvArlLabel.setText(tr("ARL-Token", "ARL Token"));
         btnPresetArl1.setText(tr("ARL 1 nutzen", "Use ARL 1"));
         btnPresetArl2.setText(tr("ARL 2 nutzen", "Use ARL 2"));
-        etSettingsArl.setHint(tr(
-            "ARL hier eingeben oder eigenen Token nutzen...",
-            "Enter ARL here or use your own token..."
-        ));
         btnSaveArl.setText(tr("ARL speichern", "Save ARL"));
+        if (tvStorageLabel != null) {
+            tvStorageLabel.setText(tr("Speicherort", "Storage Location"));
+        }
+        if (btnPickFolder != null) {
+            btnPickFolder.setText(tr("Speicherort ändern", "Change Storage Location"));
+        }
+        if (btnIgnoreBattery != null) {
+            btnIgnoreBattery.setText(tr("Akkuoptimierung beenden", "Disable Battery Optimization"));
+        }
+        if (btnRequestNotifications != null) {
+            btnRequestNotifications.setText(tr("Benachrichtigungen zulassen", "Allow Notifications"));
+        }
         tvLangLabel.setText(tr("Sprache", "Language"));
         rbLangDe.setText(tr("Deutsch", "German"));
         rbLangEn.setText(tr("Englisch", "English"));
-
-        btnNavDownload.setContentDescription(tr("Download", "Download"));
-        btnNavSettings.setContentDescription(tr("Einstellungen", "Settings"));
     }
 
     private void updateArlStatusLabel() {
-        if (savedArl == null || savedArl.isEmpty()) {
-            tvArlStatus.setText(tr("ARL: Nicht gesetzt", "ARL: Not set"));
-        } else {
-            String sourceTag;
-            if (savedArl.equals(PRESET_ARL_1)) {
-                sourceTag = "[ARL 1]";
-            } else if (savedArl.equals(PRESET_ARL_2)) {
-                sourceTag = "[ARL 2]";
-            } else {
-                sourceTag = tr("[Eigener]", "[Custom]");
-            }
-
-            String preview = savedArl.length() > 12
-                ? savedArl.substring(0, 6) + "..." + savedArl.substring(savedArl.length() - 6)
-                : savedArl;
-            tvArlStatus.setText(tr(
-                "ARL: Aktiv " + sourceTag + " (" + preview + ", " + savedArl.length() + ")",
-                "ARL: Active " + sourceTag + " (" + preview + ", " + savedArl.length() + ")"
-            ));
-        }
+        String sourceTag = savedArl.equals(PRESET_ARL_1) ? "[ARL 1]"
+            : (savedArl.equals(PRESET_ARL_2) ? "[ARL 2]" : tr("[Eigener]", "[Custom]"));
+        String preview = savedArl.length() > 12
+            ? savedArl.substring(0, 6) + "..." + savedArl.substring(savedArl.length() - 6)
+            : savedArl;
+        tvArlStatus.setText(tr("ARL: Aktiv " + sourceTag + " (" + preview + ")", "ARL: Active " + sourceTag + " (" + preview + ")"));
     }
 
     private void setupListeners() {
         btnNavDownload.setOnClickListener(v -> showTab(true));
         btnNavSettings.setOnClickListener(v -> showTab(false));
-
         btnToggleDownloadMenu.setOnClickListener(v -> {
             downloadMenuCollapsed = !downloadMenuCollapsed;
             updateDownloadMenuUi();
         });
-
-        btnPaste.setOnClickListener(v -> pasteFromClipboard());
-
-        etUrl.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-                updateInputModeUi();
-            }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-            }
+        btnToggleLog.setOnClickListener(v -> {
+            logMinimized = !logMinimized;
+            updateLogVisibilityUi();
         });
-
-        btnPresetArl1.setOnClickListener(v -> applyPresetArl(1, PRESET_ARL_1));
-        btnPresetArl2.setOnClickListener(v -> applyPresetArl(2, PRESET_ARL_2));
-
+        btnPaste.setOnClickListener(v -> pasteFromClipboard());
+        etUrl.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { updateInputModeUi(); }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        btnPresetArl1.setOnClickListener(v -> {
+            etSettingsArl.setText(PRESET_ARL_1);
+            saveArlToPrefs(PRESET_ARL_1);
+        });
+        btnPresetArl2.setOnClickListener(v -> {
+            etSettingsArl.setText(PRESET_ARL_2);
+            saveArlToPrefs(PRESET_ARL_2);
+        });
         btnSaveArl.setOnClickListener(v -> {
-            String cleaned = normalizeAndValidateArl(etSettingsArl.getText().toString(), true);
-            etSettingsArl.setText(cleaned);
-            saveArlToPrefs(cleaned);
+            saveArlToPrefs(etSettingsArl.getText().toString());
             Toast.makeText(this, tr("ARL gespeichert", "ARL saved"), Toast.LENGTH_SHORT).show();
         });
-
+        if (btnPickFolder != null) {
+            btnPickFolder.setOnClickListener(v -> openFolderPicker());
+        }
+        if (btnIgnoreBattery != null) {
+            btnIgnoreBattery.setOnClickListener(v -> requestDisableBatteryOptimization());
+        }
+        if (btnRequestNotifications != null) {
+            btnRequestNotifications.setOnClickListener(v -> requestNotificationPermissionIfNeeded());
+        }
         rgLanguage.setOnCheckedChangeListener((group, checkedId) -> {
             if (checkedId == R.id.rbLangEn) {
                 saveLanguageToPrefs(LANG_EN);
-                Toast.makeText(this, "Language set to English", Toast.LENGTH_SHORT).show();
             } else if (checkedId == R.id.rbLangDe) {
                 saveLanguageToPrefs(LANG_DE);
-                Toast.makeText(this, "Sprache auf Deutsch gestellt", Toast.LENGTH_SHORT).show();
             }
         });
-
         btnStart.setOnClickListener(v -> {
             String current = etUrl.getText().toString().trim();
             if (!current.isEmpty() && !looksLikeLink(current)) {
                 startSearchFlow(current);
             } else {
-                startDownloadFlowForUrl(current, false);
+                enqueueDownload(current, false);
             }
         });
-
-        btnCancel.setOnClickListener(v -> {
-            cancelRequested = true;
-            btnCancel.setEnabled(false);
-            appendLog(tr("[Abbruch] Abbruch angefordert...", "[Cancel] Cancellation requested..."));
-        });
-
+        btnCancel.setOnClickListener(v -> cancelQueue());
         btnCopyLog.setOnClickListener(v -> copyLogToClipboard());
         btnClearLog.setOnClickListener(v -> clearLog());
     }
 
     private void pasteFromClipboard() {
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        if (clipboard == null || !clipboard.hasPrimaryClip()) {
-            Toast.makeText(this, tr("Zwischenablage leer", "Clipboard empty"), Toast.LENGTH_SHORT).show();
-            return;
+        if (clipboard != null && clipboard.hasPrimaryClip() && clipboard.getPrimaryClip().getItemCount() > 0) {
+            CharSequence text = clipboard.getPrimaryClip().getItemAt(0).getText();
+            if (text != null) {
+                etUrl.setText(text.toString().trim());
+                updateInputModeUi();
+            }
         }
-        ClipData clip = clipboard.getPrimaryClip();
-        if (clip == null || clip.getItemCount() == 0 || clip.getItemAt(0).getText() == null) {
-            Toast.makeText(this, tr("Kein Text in Zwischenablage", "No text in clipboard"), Toast.LENGTH_SHORT).show();
-            return;
-        }
-        String text = clip.getItemAt(0).getText().toString().trim();
-        etUrl.setText(text);
-        etUrl.setSelection(etUrl.getText().length());
-        updateInputModeUi();
-        Toast.makeText(this, tr("Eingefügt", "Pasted"), Toast.LENGTH_SHORT).show();
     }
 
     private void showTab(boolean downloadTab) {
         viewDownload.setVisibility(downloadTab ? View.VISIBLE : View.GONE);
         viewSettings.setVisibility(downloadTab ? View.GONE : View.VISIBLE);
-
-        if (downloadTab) {
-            btnNavDownload.setBackgroundResource(R.drawable.bg_nav_active);
-            btnNavDownload.setColorFilter(Color.parseColor("#0B0F17"));
-
-            btnNavSettings.setBackgroundResource(R.drawable.bg_nav_inactive);
-            btnNavSettings.setColorFilter(Color.parseColor("#94A3B8"));
-        } else {
-            btnNavSettings.setBackgroundResource(R.drawable.bg_nav_active);
-            btnNavSettings.setColorFilter(Color.parseColor("#0B0F17"));
-
-            btnNavDownload.setBackgroundResource(R.drawable.bg_nav_inactive);
-            btnNavDownload.setColorFilter(Color.parseColor("#94A3B8"));
-        }
-    }
-
-    private String getLocalizedTypeLabel(String type) {
-        if ("album".equals(type)) {
-            return tr("Album", "Album");
-        }
-        if ("playlist".equals(type)) {
-            return tr("Playlist", "Playlist");
-        }
-        return tr("Lied", "Song");
+        btnNavDownload.setBackgroundResource(downloadTab ? R.drawable.bg_nav_active : R.drawable.bg_nav_inactive);
+        btnNavDownload.setColorFilter(Color.parseColor(downloadTab ? "#0B0F17" : "#94A3B8"));
+        btnNavSettings.setBackgroundResource(!downloadTab ? R.drawable.bg_nav_active : R.drawable.bg_nav_inactive);
+        btnNavSettings.setColorFilter(Color.parseColor(!downloadTab ? "#0B0F17" : "#94A3B8"));
     }
 
     private void collapseSearchResults() {
@@ -411,35 +605,28 @@ public class MainActivity extends AppCompatActivity {
 
     private void renderSearchResults(List<DeezerSearchHelper.SearchResult> results) {
         layoutSearchResults.removeAllViews();
-
+        layoutSearchResults.setVisibility(View.VISIBLE);
         if (results == null || results.isEmpty()) {
-            layoutSearchResults.setVisibility(View.VISIBLE);
-            TextView emptyTv = new TextView(this);
-            emptyTv.setText(tr("Keine Treffer gefunden.", "No results found."));
-            emptyTv.setTextColor(Color.parseColor("#CBD5E1"));
-            emptyTv.setPadding(6, 6, 6, 6);
-            layoutSearchResults.addView(emptyTv);
+            TextView empty = new TextView(this);
+            empty.setText(tr("Keine Treffer gefunden.", "No results found."));
+            empty.setTextColor(Color.parseColor("#CBD5E1"));
+            layoutSearchResults.addView(empty);
             return;
         }
-
-        layoutSearchResults.setVisibility(View.VISIBLE);
         int limit = Math.min(5, results.size());
-
         for (int i = 0; i < limit; i++) {
             final DeezerSearchHelper.SearchResult item = results.get(i);
-
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(6, 6, 6, 6);
 
-            LinearLayout textCol = new LinearLayout(this);
-            textCol.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            textCol.setLayoutParams(textParams);
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView tvTitle = new TextView(this);
-            tvTitle.setText("[" + getLocalizedTypeLabel(item.type) + "] " + item.title);
+            tvTitle.setText("[" + item.type + "] " + item.title);
             tvTitle.setTextColor(Color.parseColor("#F0F6FC"));
             tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             tvTitle.setSingleLine(true);
@@ -450,8 +637,8 @@ public class MainActivity extends AppCompatActivity {
             tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
             tvSub.setSingleLine(true);
 
-            textCol.addView(tvTitle);
-            textCol.addView(tvSub);
+            col.addView(tvTitle);
+            col.addView(tvSub);
 
             Button btnDl = new Button(this);
             btnDl.setText(tr("Herunterladen", "Download"));
@@ -459,12 +646,9 @@ public class MainActivity extends AppCompatActivity {
             btnDl.setBackgroundResource(R.drawable.bg_btn_primary);
             btnDl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
             btnDl.setPadding(24, 8, 24, 8);
-            btnDl.setOnClickListener(v -> {
-                collapseSearchResults();
-                startDownloadFlowForUrl(item.url, true);
-            });
+            btnDl.setOnClickListener(v -> enqueueDownload(item.url, true));
 
-            row.addView(textCol);
+            row.addView(col);
             row.addView(btnDl);
             layoutSearchResults.addView(row);
         }
@@ -474,44 +658,17 @@ public class MainActivity extends AppCompatActivity {
         boolean wantTrack = cbSearchTrack.isChecked();
         boolean wantAlbum = cbSearchAlbum.isChecked();
         boolean wantPlaylist = cbSearchPlaylist.isChecked();
-
-        appendLog("========================================");
-        appendLog(tr("[Suche] Suche nach: '", "[Search] Searching for: '") + query + "'");
-
         btnStart.setEnabled(false);
-        layoutSearchResults.setVisibility(View.VISIBLE);
-        layoutSearchResults.removeAllViews();
-        TextView loadingTv = new TextView(this);
-        loadingTv.setText(tr("Suche läuft...", "Searching..."));
-        loadingTv.setTextColor(Color.parseColor("#38BDF8"));
-        loadingTv.setPadding(6, 6, 6, 6);
-        layoutSearchResults.addView(loadingTv);
-
-        executor.execute(() -> {
+        searchExecutor.execute(() -> {
             try {
-                List<DeezerSearchHelper.SearchResult> found = DeezerSearchHelper.search(
-                    query,
-                    wantTrack,
-                    wantAlbum,
-                    wantPlaylist
-                );
+                List<DeezerSearchHelper.SearchResult> found = DeezerSearchHelper.search(query, wantTrack, wantAlbum, wantPlaylist);
                 runOnUiThread(() -> {
-                    appendLog(tr(
-                        "[Suche] Treffer gefunden: " + found.size() + " (max. 5)",
-                        "[Search] Results found: " + found.size() + " (up to 5)"
-                    ));
                     renderSearchResults(found);
                     btnStart.setEnabled(true);
                 });
             } catch (Exception ex) {
                 runOnUiThread(() -> {
                     appendLog(tr("[Suche-Fehler] ", "[Search Error] ") + ex.getMessage());
-                    layoutSearchResults.removeAllViews();
-                    TextView errTv = new TextView(this);
-                    errTv.setText(tr("Suchfehler: ", "Search error: ") + ex.getMessage());
-                    errTv.setTextColor(Color.parseColor("#FDA4AF"));
-                    errTv.setPadding(6, 6, 6, 6);
-                    layoutSearchResults.addView(errTv);
                     btnStart.setEnabled(true);
                 });
             }
@@ -519,16 +676,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void copyLogToClipboard() {
-        String logText = tvLog.getText() != null ? tvLog.getText().toString() : "";
-        if (logText.isEmpty()) {
-            Toast.makeText(this, tr("Log ist leer", "Log is empty"), Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        if (clipboard != null) {
-            ClipData clip = ClipData.newPlainText("dzHack Log", logText);
-            clipboard.setPrimaryClip(clip);
+        ClipboardManager cb = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cb != null) {
+            cb.setPrimaryClip(ClipData.newPlainText("dzHack Log", tvLog.getText().toString()));
             Toast.makeText(this, tr("Log kopiert", "Log copied"), Toast.LENGTH_SHORT).show();
         }
     }
@@ -536,284 +686,31 @@ public class MainActivity extends AppCompatActivity {
     private void clearLog() {
         tvLog.setText("");
         progressBar.setProgress(0);
-        appendLog(tr("[Log] Gelöscht.", "[Log] Cleared."));
+        updateCompactStatus(tr("Bereit", "Ready"), 0, "--");
     }
 
-    private String normalizeAndValidateArl(String rawArl, boolean persistIfValid) {
-        if (rawArl == null) {
-            return "";
-        }
-        String cleaned = rawArl.replaceAll("[\\r\\n\\t\\s]+", "").trim();
-        if (cleaned.isEmpty()) {
-            return "";
-        }
-        if (persistIfValid) {
-            saveArlToPrefs(cleaned);
-        }
-        return cleaned;
-    }
-
-    private String sanitizeFolderName(String name, String fallback) {
-        if (name == null || name.trim().isEmpty()) {
-            return fallback;
-        }
-        String cleaned = name.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
-        cleaned = cleaned.replaceAll("\\s+", " ");
-        return cleaned.isEmpty() ? fallback : cleaned;
-    }
-
-    private File prepareTargetDirectory(String subFolderName) {
-        File basePublicMusicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC);
-        File rootDir = new File(basePublicMusicDir, "jDeemix");
-        File targetDir = (subFolderName != null && !subFolderName.isEmpty())
-            ? new File(rootDir, subFolderName)
-            : rootDir;
-
-        if (!targetDir.exists() && !targetDir.mkdirs()) {
-            runOnUiThread(() -> appendLog(tr(
-                "[Download-Warnung] Konnte Zielordner nicht anlegen: " + targetDir.getAbsolutePath(),
-                "[Download-Warning] Could not create target folder: " + targetDir.getAbsolutePath()
-            )));
-        }
-        return targetDir;
-    }
-
-    private void startDownloadFlowForUrl(String rawUrl, boolean fromSearchResult) {
-        if (fromSearchResult) {
-            collapseSearchResults();
-        }
-
-        appendLog("========================================");
-        appendLog(tr("[Flow] Download-Flow gestartet.", "[Flow] Download flow started."));
-        appendLog("[Input] URL=" + rawUrl);
-
-        if (rawUrl == null || rawUrl.trim().isEmpty()) {
-            appendLog(tr("[Flow] Abbruch: Kein Link eingegeben.", "[Flow] Aborted: No link entered."));
-            return;
-        }
-
-        cancelRequested = false;
-        String arl = normalizeAndValidateArl(savedArl, false);
-
-        btnStart.setEnabled(false);
-        btnCancel.setEnabled(true);
-        progressBar.setProgress(0);
-
-        executor.execute(() -> {
-            try {
-                if (cancelRequested) {
-                    throw new InterruptedException("Abbruch durch Nutzer");
-                }
-
-                String resolvedUrl = ShortLinkResolver.resolve(
-                    rawUrl.trim(),
-                    msg -> runOnUiThread(() -> appendLog(msg))
-                );
-
-                if (cancelRequested) {
-                    throw new InterruptedException("Abbruch durch Nutzer");
-                }
-
-                runOnUiThread(() -> appendLog(tr("[Input] Aufgelöste URL=", "[Input] Resolved URL=") + resolvedUrl));
-
-                LinkParser.ParsedLink parsed = LinkParser.parse(resolvedUrl);
-                runOnUiThread(() -> appendLog("[Parser] type=" + parsed.type + " | id=" + parsed.id));
-
-                if (parsed.type == null || parsed.id == null) {
-                    runOnUiThread(() -> {
-                        appendLog(tr("[Flow] Abbruch: Link nicht erkannt: ", "[Flow] Aborted: Link not recognized: ") + resolvedUrl);
-                        btnStart.setEnabled(true);
-                        btnCancel.setEnabled(false);
-                    });
-                    return;
-                }
-
-                if (arl != null && !arl.isEmpty()) {
-                    deezerClient.initGwSession(arl, msg -> runOnUiThread(() -> appendLog(msg)));
-                }
-
-                List<String> trackIds;
-                File targetDir;
-
-                if ("track".equals(parsed.type)) {
-                    trackIds = Collections.singletonList(parsed.id);
-                    targetDir = prepareTargetDirectory(null);
-                } else if ("album".equals(parsed.type)) {
-                    DeezerClient.CollectionBatch album = deezerClient.fetchAlbumBatch(
-                        parsed.id,
-                        arl,
-                        msg -> runOnUiThread(() -> appendLog(msg))
-                    );
-                    trackIds = album.trackIds;
-                    String folderName = sanitizeFolderName(album.title, "Album_" + album.id);
-                    targetDir = prepareTargetDirectory(folderName);
-                } else if ("playlist".equals(parsed.type)) {
-                    DeezerClient.CollectionBatch playlist = deezerClient.fetchPlaylistBatch(
-                        parsed.id,
-                        arl,
-                        msg -> runOnUiThread(() -> appendLog(msg))
-                    );
-                    trackIds = playlist.trackIds;
-                    String folderName = sanitizeFolderName(playlist.title, "Playlist_" + playlist.id);
-                    targetDir = prepareTargetDirectory(folderName);
-                } else {
-                    runOnUiThread(() -> {
-                        appendLog(tr(
-                            "[Flow] Typ '" + parsed.type + "' wird nicht unterstützt.",
-                            "[Flow] Type '" + parsed.type + "' is not supported."
-                        ));
-                        btnStart.setEnabled(true);
-                        btnCancel.setEnabled(false);
-                    });
-                    return;
-                }
-
-                runOnUiThread(() -> appendLog(tr("[Download] Zielverzeichnis=", "[Download] Target directory=") + targetDir.getAbsolutePath()));
-
-                if (trackIds.isEmpty()) {
-                    runOnUiThread(() -> {
-                        appendLog(tr(
-                            "[Flow] Keine Tracks in " + parsed.type + " gefunden.",
-                            "[Flow] No tracks found in " + parsed.type + "."
-                        ));
-                        btnStart.setEnabled(true);
-                        btnCancel.setEnabled(false);
-                    });
-                    return;
-                }
-
-                int totalTracks = trackIds.size();
-                int mediaFormat = 3;
-                Map<String, byte[]> coverCache = new HashMap<>();
-
-                for (int i = 0; i < totalTracks; i++) {
-                    if (cancelRequested) {
-                        final int stoppedAt = i;
-                        runOnUiThread(() -> appendLog(tr(
-                            "[Abbruch] Download gestoppt nach " + trackIndexCount(stoppedAt) + " Track(s).",
-                            "[Cancel] Download stopped after " + trackIndexCount(stoppedAt) + " track(s)."
-                        )));
-                        break;
-                    }
-
-                    final int trackIndex = i;
-                    final String currentTrackId = trackIds.get(i);
-
-                    runOnUiThread(() -> appendLog("[Batch] Track " + (trackIndex + 1) + "/" + totalTracks + " (ID=" + currentTrackId + ")"));
-
-                    try {
-                        TrackItem item = deezerClient.fetchTrackViaGw(
-                            currentTrackId,
-                            arl,
-                            mediaFormat,
-                            msg -> runOnUiThread(() -> appendLog(msg))
-                        );
-
-                        if (cancelRequested) {
-                            break;
-                        }
-
-                        String coverUrl = deezerClient.fetchCoverUrlForTrack(
-                            currentTrackId,
-                            msg -> runOnUiThread(() -> appendLog(msg))
-                        );
-
-                        byte[] coverBytes = null;
-                        if (coverUrl != null && !coverUrl.isEmpty()) {
-                            if (coverCache.containsKey(coverUrl)) {
-                                coverBytes = coverCache.get(coverUrl);
-                            } else {
-                                coverBytes = deezerClient.downloadCoverBytes(
-                                    coverUrl,
-                                    msg -> runOnUiThread(() -> appendLog(msg))
-                                );
-                                if (coverBytes != null) {
-                                    coverCache.put(coverUrl, coverBytes);
-                                }
-                            }
-                        }
-
-                        if (cancelRequested) {
-                            break;
-                        }
-
-                        final byte[] finalCoverBytes = coverBytes;
-                        runOnUiThread(() -> appendLog("[TrackItem] id=" + item.id + " | title=" + item.title + " | artist=" + item.artist + " | album=" + item.album));
-
-                        File savedFile = StreamDownloader.downloadTrack(item, targetDir, (percent, message) ->
-                            runOnUiThread(() -> {
-                                int overallPercent = ((trackIndex * 100) + percent) / totalTracks;
-                                progressBar.setProgress(Math.min(100, overallPercent));
-                                appendLog("[DL " + overallPercent + "%] " + message);
-                            })
-                        );
-
-                        Id3TagWriter.writeTags(savedFile, item.title, item.artist, item.album, finalCoverBytes, "image/jpeg");
-                        runOnUiThread(() -> appendLog(tr(
-                            "[ID3] Tags" + (finalCoverBytes != null ? " + Cover" : "") + " geschrieben für: " + savedFile.getName(),
-                            "[ID3] Tags" + (finalCoverBytes != null ? " + Cover" : "") + " written for: " + savedFile.getName()
-                        )));
-                    } catch (Exception trackEx) {
-                        if (cancelRequested) {
-                            break;
-                        }
-                        runOnUiThread(() -> appendLog(tr(
-                            "[Batch-Warnung] Track " + currentTrackId + " übersprungen: " + trackEx.getMessage(),
-                            "[Batch-Warning] Track " + currentTrackId + " skipped: " + trackEx.getMessage()
-                        )));
-                    }
-                }
-
-                final boolean wasCancelled = cancelRequested;
-                runOnUiThread(() -> {
-                    if (!wasCancelled) {
-                        progressBar.setProgress(100);
-                        appendLog(tr(
-                            "[Flow] Fertig! (" + totalTracks + " Track(s) verarbeitet)",
-                            "[Flow] Done! (" + totalTracks + " track(s) processed)"
-                        ));
-                    }
-                    btnStart.setEnabled(true);
-                    btnCancel.setEnabled(false);
-                    cancelRequested = false;
-                });
-            } catch (InterruptedException intEx) {
-                runOnUiThread(() -> {
-                    appendLog(tr("[Abbruch] Vorgang abgebrochen.", "[Cancel] Operation cancelled."));
-                    btnStart.setEnabled(true);
-                    btnCancel.setEnabled(false);
-                    cancelRequested = false;
-                });
-            } catch (Exception ex) {
-                String details = ex.getClass().getSimpleName() + ": " + ex.getMessage();
-                runOnUiThread(() -> {
-                    appendLog(tr("[Fehler] ", "[Error] ") + details);
-                    appendLog(tr("[Flow] Abgebrochen mit Fehler.", "[Flow] Aborted with error."));
-                    btnStart.setEnabled(true);
-                    btnCancel.setEnabled(false);
-                    cancelRequested = false;
-                });
-            }
-        });
-    }
-
-    private int trackIndexCount(int index) {
-        return Math.max(0, index);
+    private void updateCompactStatus(String title, int percent, String eta) {
+        tvCompactTitle.setText(title);
+        tvCompactProgress.setText(tr("Fortschritt: ", "Progress: ") + Math.max(0, Math.min(100, percent)) + "%");
+        tvCompactEta.setText(tr("Restzeit: ", "ETA: ") + eta);
     }
 
     private void appendLog(String text) {
         String ts = new SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()).format(new Date());
         tvLog.append("[" + ts + "] " + text + "\n");
-        if (tvLog.getParent() instanceof ScrollView) {
-            ScrollView sv = (ScrollView) tvLog.getParent();
-            sv.post(() -> sv.fullScroll(ScrollView.FOCUS_DOWN));
-        }
+        scrollLog.post(() -> scrollLog.fullScroll(ScrollView.FOCUS_DOWN));
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        cancelRequested = true;
-        executor.shutdownNow();
+        if (bound) {
+            if (downloadService != null) {
+                downloadService.setListener(null);
+            }
+            unbindService(serviceConn);
+            bound = false;
+        }
+        searchExecutor.shutdownNow();
     }
 }
