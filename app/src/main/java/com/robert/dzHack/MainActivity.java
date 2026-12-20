@@ -412,6 +412,11 @@ public class MainActivity extends AppCompatActivity implements DownloadForegroun
             || trimmed.startsWith("https://")
             || trimmed.contains("deezer.com/")
             || trimmed.contains("link.deezer.com/")
+            || trimmed.contains("open.spotify.com/")
+            || trimmed.contains("spotify.com/")
+            || trimmed.contains("music.apple.com/")
+            || trimmed.contains("music.amazon.")
+            || trimmed.startsWith("spotify:")
             || trimmed.matches("^[a-z0-9.-]+\\.[a-z]{2,}/.*$");
     }
 

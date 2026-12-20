@@ -15,6 +15,13 @@
             </intent-filter>
         </activity>
         <service android:name=".DownloadForegroundService" android:exported="false" android:foregroundServiceType="dataSync"/>
+        <activity android:name=".ShareReceiverActivity" android:exported="true" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+        </activity>
         <provider android:name="androidx.startup.InitializationProvider" android:authorities="com.robert.dzHack.androidx-startup" android:exported="false">
             <meta-data android:name="androidx.emoji2.text.EmojiCompatInitializer" android:value="androidx.startup"/>
             <meta-data android:name="androidx.profileinstaller.ProfileInstallerInitializer" android:value="androidx.startup"/>
