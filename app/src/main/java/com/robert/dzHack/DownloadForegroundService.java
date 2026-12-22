@@ -31,14 +31,22 @@ import java.lang.reflect.Field;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class DownloadForegroundService extends Service {
 
@@ -48,6 +56,8 @@ public class DownloadForegroundService extends Service {
     public static final String EXTRA_ARL = "extra_arl";
     public static final String EXTRA_LANG = "extra_lang";
     public static final String EXTRA_TREE_URI = "extra_tree_uri";
+    public static final String EXTRA_MAX_CONCURRENT = "extra_max_concurrent";
+    public static final String EXTRA_SELECTED_TRACKS_JSON = "extra_selected_tracks_json";
 
     private static final String PREFS_NAME = "dzHack_prefs";
     private static final String DEFAULT_SUBDIR = "dzHack";
@@ -67,12 +77,27 @@ public class DownloadForegroundService extends Service {
         public final String arl;
         public final String lang;
         public final String treeUri;
+        public final int maxConcurrent;
+        @Nullable public final String selectedTracksJson;
 
         public QueueJob(String url, String arl, String lang, String treeUri) {
+            this(url, arl, lang, treeUri, 2, null);
+        }
+
+        public QueueJob(
+            String url,
+            String arl,
+            String lang,
+            String treeUri,
+            int maxConcurrent,
+            @Nullable String selectedTracksJson
+        ) {
             this.url = url;
             this.arl = arl;
             this.lang = lang;
             this.treeUri = treeUri;
+            this.maxConcurrent = Math.max(1, Math.min(6, maxConcurrent));
+            this.selectedTracksJson = selectedTracksJson;
         }
     }
 
@@ -124,11 +149,11 @@ public class DownloadForegroundService extends Service {
     private final ArrayDeque<String> logBuffer = new ArrayDeque<>();
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final DeezerClient deezerClient = new DeezerClient();
+    private final Set<HttpURLConnection> activeConnections = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
     private volatile Listener listener;
     private volatile boolean processing = false;
     private volatile boolean cancelRequested = false;
-    private volatile HttpURLConnection activeConnection = null;
     private volatile File activePartialFile = null;
     private volatile Uri activePartialUri = null;
     private volatile String currentLang = "de";
@@ -169,9 +194,11 @@ public class DownloadForegroundService extends Service {
                     if (treeUri == null || treeUri.isEmpty()) {
                         treeUri = prefs.getString("download_tree_uri", "");
                     }
+                    int maxConc = intent.getIntExtra(EXTRA_MAX_CONCURRENT, prefs.getInt("max_concurrent_downloads", 2));
+                    String selectedJson = intent.getStringExtra(EXTRA_SELECTED_TRACKS_JSON);
                     currentLang = "en".equals(lang) ? "en" : "de";
                     promoteToForeground(tr(currentLang, "Warteschlange aktiv...", "Queue active..."), 0, false);
-                    enqueueJob(new QueueJob(url.trim(), arl, currentLang, treeUri));
+                    enqueueJob(new QueueJob(url.trim(), arl, currentLang, treeUri, maxConc, selectedJson));
                 }
             }
         }
@@ -215,13 +242,13 @@ public class DownloadForegroundService extends Service {
         emitLog(tr(currentLang, "[Abbruch] Warteschlange geleert & Download gestoppt.",
             "[Cancel] Queue cleared & download stopped."));
 
-        HttpURLConnection conn = activeConnection;
-        if (conn != null) {
+        for (HttpURLConnection conn : activeConnections) {
             try {
                 conn.disconnect();
             } catch (Exception ignored) {
             }
         }
+        activeConnections.clear();
         deletePartialQuietly(activePartialFile, activePartialUri);
 
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -254,20 +281,89 @@ public class DownloadForegroundService extends Service {
                 processing = false;
                 notifyQueueChanged();
                 if (!cancelRequested) {
-                    promoteToForeground(tr(currentLang, "Downloads abgeschlossen", "Downloads complete"), 100, true);
-                    emitStatus(tr(currentLang, "Fertig", "Done"), 100, "0s", false);
+                    String doneTitle = tr(currentLang, "Downloads abgeschlossen", "Downloads complete");
+                    Notification doneNotif = buildNotification(doneTitle, 100, true);
                     stopForegroundCompat(false);
+                    NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                    if (nm != null) {
+                        nm.notify(NOTIF_ID_DOWNLOAD, doneNotif);
+                    }
+                    emitStatus(tr(currentLang, "Fertig", "Done"), 100, "0s", false);
                     stopSelf();
                 }
             }
         });
     }
 
+    private Set<Integer> parseSelectedIndices(@Nullable String json) {
+        if (json == null || json.trim().isEmpty()) {
+            return null;
+        }
+        Set<Integer> set = new HashSet<>();
+        try {
+            JSONArray arr = new JSONArray(json);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject obj = arr.optJSONObject(i);
+                if (obj != null) {
+                    set.add(obj.optInt("index", -1));
+                }
+            }
+        } catch (Exception ignored) {
+            return null;
+        }
+        return set;
+    }
+
+    private void runParallelCollection(
+        int total,
+        int maxConcurrent,
+        String subFolderName,
+        DocumentFile safDir,
+        ParallelTaskRunner runner
+    ) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, Math.min(6, maxConcurrent)));
+        AtomicInteger completedCount = new AtomicInteger(0);
+        List<Future<?>> futures = new ArrayList<>();
+        try {
+            for (int i = 0; i < total && !cancelRequested; i++) {
+                final int idx = i;
+                futures.add(pool.submit(() -> {
+                    if (cancelRequested) return;
+                    try {
+                        runner.run(idx, safDir, subFolderName);
+                    } catch (Exception ex) {
+                        emitLog("[Parallel-Warnung] Track " + (idx + 1) + ": " + ex.getMessage());
+                    } finally {
+                        int done = completedCount.incrementAndGet();
+                        int pct = (done * 100) / Math.max(1, total);
+                        emitStatus("Track " + done + "/" + total, pct, "--", true);
+                        promoteToForeground(subFolderName, pct, false);
+                    }
+                }));
+            }
+            for (Future<?> f : futures) {
+                if (cancelRequested) {
+                    f.cancel(true);
+                    continue;
+                }
+                f.get();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @FunctionalInterface
+    private interface ParallelTaskRunner {
+        void run(int index, DocumentFile safDir, String folderName) throws Exception;
+    }
+
     private void processSingleJob(QueueJob job) {
         averageTrackDownloadSec = -1.0;
         lastNotifUpdateMs = 0L;
         emitLog("========================================");
-        emitLog(tr(currentLang, "[Queue] Starte Job: " + job.url, "[Queue] Starting job: " + job.url));
+        emitLog(tr(currentLang, "[Queue] Starte Job (parallel=" + job.maxConcurrent + "): " + job.url,
+            "[Queue] Starting job (parallel=" + job.maxConcurrent + "): " + job.url));
         emitStatus(tr(currentLang, "Vorbereitung...", "Preparing..."), 0, "--", true);
 
         String arl = job.arl != null ? job.arl.replaceAll("[\\r\\n\\t\\s]+", "").trim() : "";
@@ -322,29 +418,31 @@ public class DownloadForegroundService extends Service {
                 return;
             }
 
-            if (trackIds.isEmpty()) {
-                emitLog(tr(currentLang, "[Flow] Keine Tracks gefunden.", "[Flow] No tracks found."));
+            Set<Integer> selectedIndices = isCollection ? parseSelectedIndices(job.selectedTracksJson) : null;
+            List<Integer> activeIndices = new ArrayList<>();
+            for (int i = 0; i < trackIds.size(); i++) {
+                if (selectedIndices == null || selectedIndices.contains(i + 1)) {
+                    activeIndices.add(i);
+                }
+            }
+
+            if (activeIndices.isEmpty()) {
+                emitLog(tr(currentLang, "[Flow] Keine Tracks ausgewählt.", "[Flow] No tracks selected."));
                 return;
             }
 
-            int totalTracks = trackIds.size();
+            int totalTracks = activeIndices.size();
             int mediaFormat = 3;
-            Map<String, byte[]> coverCache = new HashMap<>();
+            Map<String, byte[]> coverCache = new ConcurrentHashMap<>();
+            final String finalFolder = subFolderName;
+            final boolean finalIsCollection = isCollection;
 
-            for (int i = 0; i < totalTracks && !cancelRequested; i++) {
-                String trackId = trackIds.get(i);
-                emitLog("[Batch] Track " + (i + 1) + "/" + totalTracks + " (ID=" + trackId + ")");
-
-                try {
+            runParallelCollection(activeIndices.size(), isCollection ? job.maxConcurrent : 1, subFolderName, safTargetDir,
+                (pos, safDir, folderName) -> {
+                    int i = activeIndices.get(pos);
+                    String trackId = trackIds.get(i);
                     TrackItem item = fetchTrackWithRetry(trackId, arl, mediaFormat);
-                    if (cancelRequested) {
-                        break;
-                    }
-
                     DownloadTrackSpec spec = DownloadTrackSpec.fromTrackItem(item, null, null, null);
-                    int initialPct = isCollection ? ((i * 100) / Math.max(1, totalTracks)) : 0;
-                    promoteToForeground(spec.title, initialPct, false);
-
                     String coverUrl = deezerClient.fetchCoverUrlForTrack(trackId, this::emitLog);
                     byte[] coverBytes = null;
                     if (coverUrl != null && !coverUrl.isEmpty()) {
@@ -356,25 +454,9 @@ public class DownloadForegroundService extends Service {
                             }
                         }
                     }
-
-                    if (cancelRequested) {
-                        break;
-                    }
-
-                    File savedFile = downloadTrackWithRetry(spec, safTargetDir, subFolderName, coverBytes, i, totalTracks, isCollection);
+                    File savedFile = downloadTrackWithRetry(spec, safDir, finalFolder, coverBytes, pos, totalTracks, finalIsCollection);
                     triggerMediaScan(savedFile);
-
-                    emitLog(tr(currentLang,
-                        "[ID3+Scan] Gespeichert & gescannt: " + savedFile.getName(),
-                        "[ID3+Scan] Saved & scanned: " + savedFile.getName()));
-                } catch (InterruptedException ie) {
-                    throw ie;
-                } catch (Exception ex) {
-                    emitLog(tr(currentLang,
-                        "[Batch-Warnung] Track " + trackId + " übersprungen: " + ex.getMessage(),
-                        "[Batch-Warning] Track " + trackId + " skipped: " + ex.getMessage()));
-                }
-            }
+                });
         } catch (InterruptedException ie) {
             deletePartialQuietly(activePartialFile, activePartialUri);
             emitLog(tr(currentLang, "[Abbruch] Job abgebrochen.", "[Cancel] Job cancelled."));
@@ -394,49 +476,28 @@ public class DownloadForegroundService extends Service {
 
         if ("playlist".equals(bundle.type)) {
             DocumentFile safDir = resolveSafTargetFolder(folderName);
-            int total = bundle.tracks.size();
-            Map<String, byte[]> coverCache = new HashMap<>();
-
-            if (total == 0) {
-                emitLog(tr(currentLang, "[Spotify] Keine Tracks in Playlist gefunden.", "[Spotify] No tracks found in playlist."));
-                return;
-            }
-
-            for (int i = 0; i < total && !cancelRequested; i++) {
-                SpotifyResolver.ResolvedTrack st = bundle.tracks.get(i);
-                emitLog("[Spotify-Batch] Track " + (i + 1) + "/" + total + ": " + st.artist + " - " + st.title);
-                try {
-                    DeezerSearchHelper.SearchResult match = SpotifyResolver.matchTrackOnDeezer(st, this::emitLog);
-                    if (match == null) {
-                        continue;
-                    }
-                    LinkParser.ParsedLink parsed = LinkParser.parse(match.url);
-                    if (parsed.id == null) {
-                        continue;
-                    }
-                    TrackItem item = fetchTrackWithRetry(parsed.id, arl, 3);
-                    DownloadTrackSpec spec = DownloadTrackSpec.fromTrackItem(item, st.title, st.artist, bundle.title);
-
-                    int initialPct = (i * 100) / Math.max(1, total);
-                    promoteToForeground(spec.title, initialPct, false);
-
-                    String coverCandidate = (st.coverUrl != null && !st.coverUrl.isEmpty()) ? st.coverUrl : bundle.coverUrl;
-                    byte[] coverBytes = loadCoverWithSpotifyPriority(coverCandidate, parsed.id, coverCache);
-
-                    File savedFile = downloadTrackWithRetry(spec, safDir, folderName, coverBytes, i, total, true);
-                    triggerMediaScan(savedFile);
-
-                    emitLog(tr(currentLang,
-                        "[Spotify+ID3+Scan] Gespeichert & gescannt: " + savedFile.getName(),
-                        "[Spotify+ID3+Scan] Saved & scanned: " + savedFile.getName()));
-                } catch (InterruptedException ie) {
-                    throw ie;
-                } catch (Exception ex) {
-                    emitLog(tr(currentLang,
-                        "[Spotify-Warnung] Track übersprungen: " + ex.getMessage(),
-                        "[Spotify-Warning] Track skipped: " + ex.getMessage()));
+            Set<Integer> selected = parseSelectedIndices(job.selectedTracksJson);
+            List<SpotifyResolver.ResolvedTrack> chosen = new ArrayList<>();
+            for (int i = 0; i < bundle.tracks.size(); i++) {
+                if (selected == null || selected.contains(i + 1)) {
+                    chosen.add(bundle.tracks.get(i));
                 }
             }
+            if (chosen.isEmpty()) return;
+            Map<String, byte[]> coverCache = new ConcurrentHashMap<>();
+            runParallelCollection(chosen.size(), job.maxConcurrent, folderName, safDir, (pos, dir, fn) -> {
+                SpotifyResolver.ResolvedTrack st = chosen.get(pos);
+                DeezerSearchHelper.SearchResult match = SpotifyResolver.matchTrackOnDeezer(st, this::emitLog);
+                if (match == null) return;
+                LinkParser.ParsedLink parsed = LinkParser.parse(match.url);
+                if (parsed.id == null) return;
+                TrackItem item = fetchTrackWithRetry(parsed.id, arl, 3);
+                DownloadTrackSpec spec = DownloadTrackSpec.fromTrackItem(item, st.title, st.artist, bundle.title);
+                String coverCandidate = (st.coverUrl != null && !st.coverUrl.isEmpty()) ? st.coverUrl : bundle.coverUrl;
+                byte[] coverBytes = loadCoverWithSpotifyPriority(coverCandidate, parsed.id, coverCache);
+                File savedFile = downloadTrackWithRetry(spec, dir, fn, coverBytes, pos, chosen.size(), true);
+                triggerMediaScan(savedFile);
+            });
             return;
         }
 
@@ -447,19 +508,22 @@ public class DownloadForegroundService extends Service {
                     LinkParser.parse(dzAlbumUrl).id, arl, this::emitLog);
                 String albumFolder = sanitizeFolderName(bundle.title, "Album_" + bundle.id);
                 DocumentFile safDir = resolveSafTargetFolder(albumFolder);
-                int total = album.trackIds.size();
-                Map<String, byte[]> coverCache = new HashMap<>();
-
-                for (int i = 0; i < total && !cancelRequested; i++) {
-                    String trackId = album.trackIds.get(i);
+                Set<Integer> selected = parseSelectedIndices(job.selectedTracksJson);
+                List<String> chosenIds = new ArrayList<>();
+                for (int i = 0; i < album.trackIds.size(); i++) {
+                    if (selected == null || selected.contains(i + 1)) {
+                        chosenIds.add(album.trackIds.get(i));
+                    }
+                }
+                Map<String, byte[]> coverCache = new ConcurrentHashMap<>();
+                runParallelCollection(chosenIds.size(), job.maxConcurrent, albumFolder, safDir, (pos, dir, fn) -> {
+                    String trackId = chosenIds.get(pos);
                     TrackItem item = fetchTrackWithRetry(trackId, arl, 3);
                     DownloadTrackSpec spec = DownloadTrackSpec.fromTrackItem(item, null, null, bundle.title);
-
-                    promoteToForeground(spec.title, (i * 100) / Math.max(1, total), false);
                     byte[] coverBytes = loadCoverWithSpotifyPriority(bundle.coverUrl, trackId, coverCache);
-                    File savedFile = downloadTrackWithRetry(spec, safDir, albumFolder, coverBytes, i, total, true);
+                    File savedFile = downloadTrackWithRetry(spec, dir, fn, coverBytes, pos, chosenIds.size(), true);
                     triggerMediaScan(savedFile);
-                }
+                });
             }
             return;
         }
@@ -473,13 +537,10 @@ public class DownloadForegroundService extends Service {
             if (parsed.id != null) {
                 TrackItem item = fetchTrackWithRetry(parsed.id, arl, 3);
                 DownloadTrackSpec spec = DownloadTrackSpec.fromTrackItem(item, st.title, st.artist, st.album);
-
-                promoteToForeground(spec.title, 0, false);
                 DocumentFile safDir = resolveSafTargetFolder(null);
                 Map<String, byte[]> coverCache = new HashMap<>();
                 String coverCandidate = (st.coverUrl != null && !st.coverUrl.isEmpty()) ? st.coverUrl : bundle.coverUrl;
                 byte[] coverBytes = loadCoverWithSpotifyPriority(coverCandidate, parsed.id, coverCache);
-
                 File savedFile = downloadTrackWithRetry(spec, safDir, null, coverBytes, 0, 1, false);
                 triggerMediaScan(savedFile);
             }
@@ -496,39 +557,28 @@ public class DownloadForegroundService extends Service {
 
         if ("playlist".equals(bundle.type)) {
             DocumentFile safDir = resolveSafTargetFolder(folderName);
-            int total = bundle.tracks.size();
-            Map<String, byte[]> coverCache = new HashMap<>();
-
-            if (total == 0) {
-                emitLog(tr(currentLang, "[" + bundle.platform + "] Keine Tracks gefunden.",
-                    "[" + bundle.platform + "] No tracks found."));
-                return;
-            }
-
-            for (int i = 0; i < total && !cancelRequested; i++) {
-                ExternalMusicResolver.ResolvedTrack st = bundle.tracks.get(i);
-                emitLog("[" + bundle.platform + "-Batch] Track " + (i + 1) + "/" + total + ": " + st.artist + " - " + st.title);
-                try {
-                    DeezerSearchHelper.SearchResult match = ExternalMusicResolver.matchTrackOnDeezer(st, this::emitLog);
-                    if (match == null) continue;
-                    LinkParser.ParsedLink parsed = LinkParser.parse(match.url);
-                    if (parsed.id == null) continue;
-
-                    TrackItem item = fetchTrackWithRetry(parsed.id, arl, 3);
-                    DownloadTrackSpec spec = DownloadTrackSpec.fromTrackItem(item, st.title, st.artist, bundle.title);
-                    promoteToForeground(spec.title, (i * 100) / Math.max(1, total), false);
-
-                    String coverCandidate = (st.coverUrl != null && !st.coverUrl.isEmpty()) ? st.coverUrl : bundle.coverUrl;
-                    byte[] coverBytes = loadCoverWithSpotifyPriority(coverCandidate, parsed.id, coverCache);
-
-                    File savedFile = downloadTrackWithRetry(spec, safDir, folderName, coverBytes, i, total, true);
-                    triggerMediaScan(savedFile);
-                } catch (InterruptedException ie) {
-                    throw ie;
-                } catch (Exception ex) {
-                    emitLog("[" + bundle.platform + "-Warnung] Track übersprungen: " + ex.getMessage());
+            Set<Integer> selected = parseSelectedIndices(job.selectedTracksJson);
+            List<ExternalMusicResolver.ResolvedTrack> chosen = new ArrayList<>();
+            for (int i = 0; i < bundle.tracks.size(); i++) {
+                if (selected == null || selected.contains(i + 1)) {
+                    chosen.add(bundle.tracks.get(i));
                 }
             }
+            if (chosen.isEmpty()) return;
+            Map<String, byte[]> coverCache = new ConcurrentHashMap<>();
+            runParallelCollection(chosen.size(), job.maxConcurrent, folderName, safDir, (pos, dir, fn) -> {
+                ExternalMusicResolver.ResolvedTrack st = chosen.get(pos);
+                DeezerSearchHelper.SearchResult match = ExternalMusicResolver.matchTrackOnDeezer(st, this::emitLog);
+                if (match == null) return;
+                LinkParser.ParsedLink parsed = LinkParser.parse(match.url);
+                if (parsed.id == null) return;
+                TrackItem item = fetchTrackWithRetry(parsed.id, arl, 3);
+                DownloadTrackSpec spec = DownloadTrackSpec.fromTrackItem(item, st.title, st.artist, bundle.title);
+                String coverCandidate = (st.coverUrl != null && !st.coverUrl.isEmpty()) ? st.coverUrl : bundle.coverUrl;
+                byte[] coverBytes = loadCoverWithSpotifyPriority(coverCandidate, parsed.id, coverCache);
+                File savedFile = downloadTrackWithRetry(spec, dir, fn, coverBytes, pos, chosen.size(), true);
+                triggerMediaScan(savedFile);
+            });
             return;
         }
 
@@ -538,23 +588,22 @@ public class DownloadForegroundService extends Service {
                 DeezerClient.CollectionBatch album = deezerClient.fetchAlbumBatch(
                     LinkParser.parse(dzAlbumUrl).id, arl, this::emitLog);
                 DocumentFile safDir = resolveSafTargetFolder(folderName);
-                int total = album.trackIds.size();
-                Map<String, byte[]> coverCache = new HashMap<>();
-
-                for (int i = 0; i < total && !cancelRequested; i++) {
-                    String trackId = album.trackIds.get(i);
+                Set<Integer> selected = parseSelectedIndices(job.selectedTracksJson);
+                List<String> chosenIds = new ArrayList<>();
+                for (int i = 0; i < album.trackIds.size(); i++) {
+                    if (selected == null || selected.contains(i + 1)) {
+                        chosenIds.add(album.trackIds.get(i));
+                    }
+                }
+                Map<String, byte[]> coverCache = new ConcurrentHashMap<>();
+                runParallelCollection(chosenIds.size(), job.maxConcurrent, folderName, safDir, (pos, dir, fn) -> {
+                    String trackId = chosenIds.get(pos);
                     TrackItem item = fetchTrackWithRetry(trackId, arl, 3);
                     DownloadTrackSpec spec = DownloadTrackSpec.fromTrackItem(item, null, null, bundle.title);
-
-                    promoteToForeground(spec.title, (i * 100) / Math.max(1, total), false);
                     byte[] coverBytes = loadCoverWithSpotifyPriority(bundle.coverUrl, trackId, coverCache);
-                    File savedFile = downloadTrackWithRetry(spec, safDir, folderName, coverBytes, i, total, true);
+                    File savedFile = downloadTrackWithRetry(spec, dir, fn, coverBytes, pos, chosenIds.size(), true);
                     triggerMediaScan(savedFile);
-                }
-            } else {
-                emitLog(tr(currentLang,
-                    "[Ext] Kein Deezer-Album-Treffer für Amazon/Apple-Link.",
-                    "[Ext] No Deezer album match for Amazon/Apple link."));
+                });
             }
             return;
         }
@@ -563,31 +612,25 @@ public class DownloadForegroundService extends Service {
             ? new ExternalMusicResolver.ResolvedTrack(bundle.title, "", "", bundle.coverUrl)
             : bundle.tracks.get(0);
         DeezerSearchHelper.SearchResult match = ExternalMusicResolver.matchTrackOnDeezer(st, this::emitLog);
-        if (match == null) {
-            emitLog(tr(currentLang,
-                "[Ext] Kein Deezer-Treffer für Amazon/Apple-Link (Metadaten ggf. JS-geschützt).",
-                "[Ext] No Deezer match for Amazon/Apple link (metadata may be JS-rendered)."));
-            return;
-        }
-        LinkParser.ParsedLink parsed = LinkParser.parse(match.url);
-        if (parsed.id != null) {
-            TrackItem item = fetchTrackWithRetry(parsed.id, arl, 3);
-            DownloadTrackSpec spec = DownloadTrackSpec.fromTrackItem(item, st.title, st.artist, st.album);
-
-            promoteToForeground(spec.title, 0, false);
-            DocumentFile safDir = resolveSafTargetFolder(null);
-            Map<String, byte[]> coverCache = new HashMap<>();
-            byte[] coverBytes = loadCoverWithSpotifyPriority(bundle.coverUrl, parsed.id, coverCache);
-
-            File savedFile = downloadTrackWithRetry(spec, safDir, null, coverBytes, 0, 1, false);
-            triggerMediaScan(savedFile);
+        if (match != null) {
+            LinkParser.ParsedLink parsed = LinkParser.parse(match.url);
+            if (parsed.id != null) {
+                TrackItem item = fetchTrackWithRetry(parsed.id, arl, 3);
+                DownloadTrackSpec spec = DownloadTrackSpec.fromTrackItem(item, st.title, st.artist, st.album);
+                DocumentFile safDir = resolveSafTargetFolder(null);
+                Map<String, byte[]> coverCache = new HashMap<>();
+                byte[] coverBytes = loadCoverWithSpotifyPriority(bundle.coverUrl, parsed.id, coverCache);
+                File savedFile = downloadTrackWithRetry(spec, safDir, null, coverBytes, 0, 1, false);
+                triggerMediaScan(savedFile);
+            }
         }
     }
 
     private byte[] loadCoverWithSpotifyPriority(@Nullable String spotifyCoverUrl, String dzTrackId, Map<String, byte[]> cache) {
         if (spotifyCoverUrl != null && !spotifyCoverUrl.isEmpty()) {
-            if (cache.containsKey(spotifyCoverUrl)) {
-                return cache.get(spotifyCoverUrl);
+            byte[] cached = cache.get(spotifyCoverUrl);
+            if (cached != null) {
+                return cached;
             }
             try {
                 byte[] bytes = deezerClient.downloadCoverBytes(spotifyCoverUrl, this::emitLog);
@@ -619,11 +662,7 @@ public class DownloadForegroundService extends Service {
             } catch (Exception ex) {
                 last = ex;
                 if (attempt < MAX_RETRIES) {
-                    long backoffMs = attempt * 1000L;
-                    emitLog(tr(currentLang,
-                        "[Retry] Track-Meta Versuch " + attempt + "/" + MAX_RETRIES + " fehlgeschlagen, warte " + backoffMs + "ms...",
-                        "[Retry] Metadata attempt " + attempt + "/" + MAX_RETRIES + " failed, waiting " + backoffMs + "ms..."));
-                    Thread.sleep(backoffMs);
+                    Thread.sleep(attempt * 1000L);
                 }
             }
         }
@@ -652,11 +691,7 @@ public class DownloadForegroundService extends Service {
                 last = ex;
                 deletePartialQuietly(activePartialFile, activePartialUri);
                 if (attempt < MAX_RETRIES) {
-                    long backoffMs = attempt * 1500L;
-                    emitLog(tr(currentLang,
-                        "[Retry] Download Versuch " + attempt + "/" + MAX_RETRIES + " fehlgeschlagen (" + ex.getMessage() + "), neuer Versuch...",
-                        "[Retry] Download attempt " + attempt + "/" + MAX_RETRIES + " failed (" + ex.getMessage() + "), retrying..."));
-                    Thread.sleep(backoffMs);
+                    Thread.sleep(attempt * 1500L);
                 }
             }
         }
@@ -680,7 +715,7 @@ public class DownloadForegroundService extends Service {
 
         URL url = new URL(spec.streamUrl);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-        activeConnection = conn;
+        activeConnections.add(conn);
         conn.setRequestMethod("GET");
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(20000);
@@ -768,12 +803,10 @@ public class DownloadForegroundService extends Service {
             activePartialFile = null;
             return outFile;
         } finally {
+            activeConnections.remove(conn);
             try {
                 conn.disconnect();
             } catch (Exception ignored) {
-            }
-            if (activeConnection == conn) {
-                activeConnection = null;
             }
         }
     }
@@ -865,20 +898,12 @@ public class DownloadForegroundService extends Service {
             : trackPct;
         int shownPct = isCollection ? overallPct : trackPct;
 
-        long remainingSec;
-        if (isCollection) {
-            long remTracks = Math.max(0, totalTracks - trackIndex - 1);
-            long curRem = (totalBytes > 0 && bytesPerSec > 1) ? (long) ((totalBytes - downloadedBytes) / bytesPerSec) : 0L;
-            double perTrack = averageTrackDownloadSec > 0 ? averageTrackDownloadSec
-                : ((totalBytes > 0 && bytesPerSec > 1) ? (totalBytes / bytesPerSec) : 30.0);
-            remainingSec = curRem + (long) (remTracks * perTrack);
-        } else {
-            remainingSec = (totalBytes > 0 && bytesPerSec > 1) ? (long) ((totalBytes - downloadedBytes) / bytesPerSec) : 0L;
-        }
-
+        long remainingSec = (totalBytes > 0 && bytesPerSec > 1)
+            ? (long) ((totalBytes - downloadedBytes) / bytesPerSec)
+            : 0L;
         String eta = formatDuration(remainingSec);
         String label = isCollection
-            ? (tr(currentLang, "Track ", "Track ") + (trackIndex + 1) + "/" + totalTracks + ": " + safeTitle)
+            ? ("Track " + (trackIndex + 1) + "/" + totalTracks + ": " + safeTitle)
             : safeTitle;
 
         emitStatus(label, shownPct, eta, true);
@@ -926,7 +951,7 @@ public class DownloadForegroundService extends Service {
         PendingIntent cancelPending = PendingIntent.getService(this, NOTIF_ID_DOWNLOAD + 1, cancelIntent, flags);
 
         int clamped = Math.max(0, Math.min(100, percent));
-        int iconRes = done ? android.R.drawable.stat_sys_download_done : android.R.drawable.stat_sys_download;
+        int iconRes = done ? R.drawable.ic_download : android.R.drawable.stat_sys_download;
         String text = done ? tr(currentLang, "Fertig – 100%", "Done – 100%") : clamped + "%";
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, NOTIF_CHANNEL_ID)
@@ -936,7 +961,8 @@ public class DownloadForegroundService extends Service {
             .setContentIntent(contentIntent)
             .setOnlyAlertOnce(true)
             .setOngoing(!done)
-            .setAutoCancel(done);
+            .setAutoCancel(done)
+            .setProgress(0, 0, false);
 
         if (!done) {
             builder.setProgress(100, clamped, false);

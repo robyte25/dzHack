@@ -117,7 +117,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:buttonTint="#38BDF8"
+                        android:buttonTint="#2DD4BF"
                         android:text="Lied"
                         android:textColor="#CBD5E1"
                         android:textSize="13sp" />
@@ -127,7 +127,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:buttonTint="#38BDF8"
+                        android:buttonTint="#2DD4BF"
                         android:text="Album"
                         android:textColor="#CBD5E1"
                         android:textSize="13sp" />
@@ -137,7 +137,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:buttonTint="#38BDF8"
+                        android:buttonTint="#2DD4BF"
                         android:text="Playlist"
                         android:textColor="#CBD5E1"
                         android:textSize="13sp" />
@@ -176,62 +176,28 @@
                         android:textColor="#FDA4AF"
                         android:textSize="13sp" />
                 </LinearLayout>
-
-                <!-- LOG-AKTIONEN -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/btnCopyLog"
-                        android:layout_width="0dp"
-                        android:layout_height="36dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_btn_secondary"
-                        android:text="Log kopieren"
-                        android:textAllCaps="false"
-                        android:textColor="#CBD5E1"
-                        android:textSize="12sp" />
-
-                    <Button
-                        android:id="@+id/btnClearLog"
-                        android:layout_width="0dp"
-                        android:layout_height="36dp"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_btn_secondary"
-                        android:text="Log löschen"
-                        android:textAllCaps="false"
-                        android:textColor="#CBD5E1"
-                        android:textSize="12sp" />
-
-                    <Button
-                        android:id="@+id/btnToggleLog"
-                        android:layout_width="0dp"
-                        android:layout_height="36dp"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_btn_secondary"
-                        android:text="Log auskl."
-                        android:textAllCaps="false"
-                        android:textColor="#7DD3FC"
-                        android:textSize="12sp" />
-                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 
-        <!-- SUCHTREFFER -->
-        <LinearLayout
-            android:id="@+id/layoutSearchResults"
+        <!-- SUCHTREFFER (IMMER MINIMIERT BIS NACH SUCHE, SCROLLBAR) -->
+        <ScrollView
+            android:id="@+id/scrollSearchResults"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="220dp"
             android:layout_marginTop="10dp"
             android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:padding="8dp"
-            android:visibility="gone" />
+            android:fillViewport="true"
+            android:nestedScrollingEnabled="true"
+            android:scrollbars="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/layoutSearchResults"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="8dp" />
+        </ScrollView>
 
         <ProgressBar
             android:id="@+id/progressBar"
@@ -241,73 +207,130 @@
             android:layout_marginTop="10dp"
             android:max="100"
             android:progress="0"
-            android:progressTint="#38BDF8" />
+            android:progressTint="#2DD4BF" />
 
-        <!-- KOMPAKTE STATUS-ANSICHT (wenn Log minimiert ist) -->
-        <LinearLayout
-            android:id="@+id/cardCompactStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:padding="14dp"
-            android:visibility="gone">
-
-            <TextView
-                android:id="@+id/tvCompactTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Bereit"
-                android:textColor="#F0F6FC"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvCompactProgress"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Fortschritt: 0%"
-                android:textColor="#7DD3FC"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/tvCompactEta"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Restzeit: --"
-                android:textColor="#94A3B8"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <ScrollView
-            android:id="@+id/scrollLog"
+        <!-- STATISTIK / TERMINAL-BEREICH MIT SCHWEBENDEN RUNDEN BUTTONS UNTEN RECHTS -->
+        <FrameLayout
+            android:id="@+id/layoutStatsTerminalContainer"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_marginTop="10dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_card"
-            android:padding="10dp">
+            android:background="@drawable/bg_card">
 
-            <TextView
-                android:id="@+id/tvLog"
+            <!-- STATISTIK-ANSICHT (STANDARD) -->
+            <LinearLayout
+                android:id="@+id/cardCompactStatus"
                 android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:padding="14dp"
+                android:visibility="visible">
+
+                <TextView
+                    android:id="@+id/tvCompactTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Bereit"
+                    android:textColor="#F0F6FC"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvCompactProgress"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Fortschritt: 0%"
+                    android:textColor="#2DD4BF"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/tvCompactEta"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Restzeit: --"
+                    android:textColor="#94A3B8"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- TERMINAL / LOG-ANSICHT -->
+            <ScrollView
+                android:id="@+id/scrollLog"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:paddingStart="10dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="68dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tvLog"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="#7DD3FC"
+                    android:textSize="12sp"
+                    android:typeface="monospace" />
+            </ScrollView>
+
+            <!-- SCHWEBENDE RUNDE ICON-BUTTONS UNTEN RECHTS -->
+            <LinearLayout
+                android:id="@+id/layoutFloatingLogActions"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="#7DD3FC"
-                android:textSize="12sp"
-                android:typeface="monospace" />
-        </ScrollView>
+                android:layout_gravity="bottom|end"
+                android:layout_margin="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/btnCopyLog"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_fab_icon_btn"
+                    android:contentDescription="Log kopieren"
+                    android:padding="10dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_content_copy"
+                    android:tint="#E2E8F0"
+                    android:visibility="gone" />
+
+                <ImageButton
+                    android:id="@+id/btnClearLog"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_fab_icon_btn"
+                    android:contentDescription="Log löschen"
+                    android:padding="10dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_delete"
+                    android:tint="#FCA5A5"
+                    android:visibility="gone" />
+
+                <ImageButton
+                    android:id="@+id/btnToggleLog"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/bg_fab_terminal_stats"
+                    android:contentDescription="Terminal umschalten"
+                    android:padding="10dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_terminal"
+                    android:tint="#CBD5E1" />
+            </LinearLayout>
+        </FrameLayout>
     </LinearLayout>
 
     <!-- ANSICHT 2: EINSTELLUNGEN -->
-    <LinearLayout
+    <ScrollView
         android:id="@+id/viewSettings"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:orientation="vertical"
         android:visibility="gone">
 
         <LinearLayout
@@ -391,60 +414,148 @@
                 android:textColor="#FFFFFF"
                 android:textSize="13sp"
                 android:textStyle="bold" />
+
+            <!-- GLEICHZEITIGE DOWNLOADS -->
             <TextView
-    android:id="@+id/tvStorageLabel"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:layout_marginTop="20dp"
-    android:paddingBottom="6dp"
-    android:text="Speicherort"
-    android:textColor="#93C5FD"
-    android:textSize="13sp"
-    android:textStyle="bold" />
+                android:id="@+id/tvConcurrentLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:paddingBottom="6dp"
+                android:text="Gleichzeitige Downloads (1–6)"
+                android:textColor="#93C5FD"
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
-<TextView
-    android:id="@+id/tvStoragePath"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:paddingBottom="8dp"
-    android:text="Music/dzHack"
-    android:textColor="#94A3B8"
-    android:textSize="12sp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
 
-<Button
-    android:id="@+id/btnPickFolder"
-    android:layout_width="match_parent"
-    android:layout_height="42dp"
-    android:background="@drawable/bg_btn_secondary"
-    android:text="Speicherort ändern"
-    android:textAllCaps="false"
-    android:textColor="#7DD3FC"
-    android:textSize="13sp" />
+                <EditText
+                    android:id="@+id/etMaxConcurrent"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_input"
+                    android:inputType="number"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:text="2"
+                    android:textColor="#F0F6FC"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/btnSaveConcurrent"
+                    android:layout_width="wrap_content"
+                    android:layout_height="42dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_btn_secondary"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:text="Speichern"
+                    android:textAllCaps="false"
+                    android:textColor="#7DD3FC"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <!-- SUCHVORSCHLÄGE-LIMIT -->
+            <TextView
+                android:id="@+id/tvSearchLimitLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:paddingBottom="6dp"
+                android:text="Max. Suchvorschläge (Standard: 5)"
+                android:textColor="#93C5FD"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/etSearchLimit"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_input"
+                    android:inputType="number"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:text="5"
+                    android:textColor="#F0F6FC"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/btnSaveSearchLimit"
+                    android:layout_width="wrap_content"
+                    android:layout_height="42dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_btn_secondary"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:text="Speichern"
+                    android:textAllCaps="false"
+                    android:textColor="#7DD3FC"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvStorageLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:paddingBottom="6dp"
+                android:text="Speicherort"
+                android:textColor="#93C5FD"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvStoragePath"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingBottom="8dp"
+                android:text="Music/dzHack"
+                android:textColor="#94A3B8"
+                android:textSize="12sp" />
+
             <Button
-    android:id="@+id/btnIgnoreBattery"
-    android:layout_width="match_parent"
-    android:layout_height="42dp"
-    android:layout_marginTop="8dp"
-    android:background="@drawable/bg_btn_secondary"
-    android:text="Akkuoptimierung beenden"
-    android:textAllCaps="false"
-    android:textColor="#FBBF24"
-    android:textSize="13sp"
-    android:visibility="gone" />
+                android:id="@+id/btnPickFolder"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:background="@drawable/bg_btn_secondary"
+                android:text="Speicherort ändern"
+                android:textAllCaps="false"
+                android:textColor="#7DD3FC"
+                android:textSize="13sp" />
 
-<Button
-    android:id="@+id/btnRequestNotifications"
-    android:layout_width="match_parent"
-    android:layout_height="42dp"
-    android:layout_marginTop="8dp"
-    android:background="@drawable/bg_btn_secondary"
-    android:text="Benachrichtigungen zulassen"
-    android:textAllCaps="false"
-    android:textColor="#38BDF8"
-    android:textSize="13sp"
-    android:visibility="gone" />
+            <Button
+                android:id="@+id/btnIgnoreBattery"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_btn_secondary"
+                android:text="Akkuoptimierung beenden"
+                android:textAllCaps="false"
+                android:textColor="#FBBF24"
+                android:textSize="13sp"
+                android:visibility="gone" />
 
-
+            <Button
+                android:id="@+id/btnRequestNotifications"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_btn_secondary"
+                android:text="Benachrichtigungen zulassen"
+                android:textAllCaps="false"
+                android:textColor="#2DD4BF"
+                android:textSize="13sp"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/tvLangLabel"
@@ -468,7 +579,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:buttonTint="#38BDF8"
+                    android:buttonTint="#2DD4BF"
                     android:text="Deutsch"
                     android:textColor="#E2E8F0" />
 
@@ -477,12 +588,12 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:buttonTint="#38BDF8"
+                    android:buttonTint="#2DD4BF"
                     android:text="English"
                     android:textColor="#E2E8F0" />
             </RadioGroup>
         </LinearLayout>
-    </LinearLayout>
+    </ScrollView>
 
     <!-- UNTERE MENÜLEISTE MIT 24dp ICONS -->
     <LinearLayout

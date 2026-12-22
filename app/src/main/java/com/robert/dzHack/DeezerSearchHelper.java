@@ -40,6 +40,17 @@ public class DeezerSearchHelper {
         boolean searchAlbum,
         boolean searchPlaylist
     ) throws Exception {
+        return search(query, searchTrack, searchAlbum, searchPlaylist, 5);
+    }
+
+    public static List<SearchResult> search(
+        String query,
+        boolean searchTrack,
+        boolean searchAlbum,
+        boolean searchPlaylist,
+        int maxResults
+    ) throws Exception {
+        int safeLimit = Math.max(1, maxResults);
         String encoded = URLEncoder.encode(query.trim(), StandardCharsets.UTF_8.name());
         List<SearchResult> results = new ArrayList<>();
 
@@ -48,84 +59,89 @@ public class DeezerSearchHelper {
         if (selectedCount == 1) {
             if (searchTrack) {
                 fetchFromEndpoint(
-                    "https://api.deezer.com/search/track?q=" + encoded + "&limit=5",
+                    "https://api.deezer.com/search/track?q=" + encoded + "&limit=" + safeLimit,
                     "track",
                     results,
-                    5
+                    safeLimit
                 );
             } else if (searchAlbum) {
                 fetchFromEndpoint(
-                    "https://api.deezer.com/search/album?q=" + encoded + "&limit=5",
+                    "https://api.deezer.com/search/album?q=" + encoded + "&limit=" + safeLimit,
                     "album",
                     results,
-                    5
+                    safeLimit
                 );
             } else if (searchPlaylist) {
                 fetchFromEndpoint(
-                    "https://api.deezer.com/search/playlist?q=" + encoded + "&limit=5",
+                    "https://api.deezer.com/search/playlist?q=" + encoded + "&limit=" + safeLimit,
                     "playlist",
                     results,
-                    5
+                    safeLimit
                 );
             }
         } else {
-            // Universelle Suche oder Kombination: zuerst top Treffer sammeln und auf 5 begrenzen
+            // Universelle Suche oder Kombination: Treffer sammeln und auf safeLimit begrenzen
             boolean includeTrack = (selectedCount == 0) || searchTrack;
             boolean includeAlbum = (selectedCount == 0) || searchAlbum;
             boolean includePlaylist = (selectedCount == 0) || searchPlaylist;
 
             if (selectedCount == 0) {
                 fetchFromEndpoint(
-                    "https://api.deezer.com/search?q=" + encoded + "&limit=5",
+                    "https://api.deezer.com/search?q=" + encoded + "&limit=" + safeLimit,
                     "track",
                     results,
-                    5
+                    safeLimit
                 );
-                if (results.size() < 5) {
+                if (results.size() < safeLimit) {
+                    int rem = safeLimit - results.size();
                     fetchFromEndpoint(
-                        "https://api.deezer.com/search/album?q=" + encoded + "&limit=3",
+                        "https://api.deezer.com/search/album?q=" + encoded + "&limit=" + rem,
                         "album",
                         results,
-                        5
+                        safeLimit
                     );
                 }
-                if (results.size() < 5) {
+                if (results.size() < safeLimit) {
+                    int rem = safeLimit - results.size();
                     fetchFromEndpoint(
-                        "https://api.deezer.com/search/playlist?q=" + encoded + "&limit=3",
+                        "https://api.deezer.com/search/playlist?q=" + encoded + "&limit=" + rem,
                         "playlist",
                         results,
-                        5
+                        safeLimit
                     );
                 }
             } else {
+                int activeTypes = (includeTrack ? 1 : 0) + (includeAlbum ? 1 : 0) + (includePlaylist ? 1 : 0);
+                int perTypeLimit = Math.max(1, (safeLimit + activeTypes - 1) / activeTypes);
+
                 if (includeTrack) {
                     fetchFromEndpoint(
-                        "https://api.deezer.com/search/track?q=" + encoded + "&limit=3",
+                        "https://api.deezer.com/search/track?q=" + encoded + "&limit=" + perTypeLimit,
                         "track",
                         results,
-                        5
+                        safeLimit
                     );
                 }
-                if (includeAlbum && results.size() < 5) {
+                if (includeAlbum && results.size() < safeLimit) {
                     fetchFromEndpoint(
-                        "https://api.deezer.com/search/album?q=" + encoded + "&limit=3",
+                        "https://api.deezer.com/search/album?q=" + encoded + "&limit=" + perTypeLimit,
                         "album",
                         results,
-                        5
+                        safeLimit
                     );
                 }
-                if (includePlaylist && results.size() < 5) {
+                if (includePlaylist && results.size() < safeLimit) {
                     fetchFromEndpoint(
-                        "https://api.deezer.com/search/playlist?q=" + encoded + "&limit=3",
+                        "https://api.deezer.com/search/playlist?q=" + encoded + "&limit=" + perTypeLimit,
                         "playlist",
                         results,
-                        5
+                        safeLimit
                     );
                 }
             }
         }
 
-        return results.size() > 5 ? results.subList(0, 5) : results;
+        return results.size() > safeLimit ? results.subList(0, safeLimit) : results;
     }
 
     private static void fetchFromEndpoint(
